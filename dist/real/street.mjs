@@ -81,7 +81,7 @@ export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,kar
         const j=await (await fetch(films+encodeURIComponent(f.id)+'.json',{signal})).json();known=(known||[]).concat(j.way);readFilm(j);S.film=f.id}
       if(known)weave()}catch(e){if(!signal?.aborted)S.fail.push(e)}})();
   function readFilm(j){
-    for(const q of j.series){const pano=!!q.pano,s=seqOf((q.by==='Panoramax'?'p':'k')+q.id,()=>({by:q.by,sid:q.id,pano,date:q.date,count:q.count||0,host:q.host||null,hood:q.hood,crop:q.crop,quiet:q.quiet,own:true}));
+    for(const q of j.series){const pano=!!q.pano,s=seqOf((q.by==='Panoramax'?'p':'k')+q.id,()=>({by:q.by,sid:q.id,pano,date:q.date,count:q.count||0,host:q.host||null,hood:q.hood,back:q.back,crop:q.crop,quiet:q.quiet,own:true}));
       if(q.author)credits.set(s.id,Promise.resolve({source:q.by,author:q.author,ign:!!q.ign,licence:q.licence,licenceUrl:safeLink(q.licenceUrl)}));
       let x=0,y=0;for(const [k,dx,dy,h,n] of q.items){x+=dx;y+=dy;const p=[x/1e6,y/1e6],at=snap(p,pano?null:h);if(!at)continue;
         const o=q.by==='Panoramax'?{id:uuid(k),by:q.by}:{id:'k'+k,by:q.by,src:safeImage(q.base+n[0]),index:n[1],sid:q.id,w:q.w,h:q.h};if(o.src===null)continue;
@@ -172,7 +172,7 @@ export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,kar
       const c=await credits.get(o.seq);return {...(c||{source:'Panoramax',author:'Panoramax contributor',licence:'open licence',licenceUrl:null}),page:'https://api.panoramax.xyz/#focus=pic&pic='+o.id,date:o.date}
     },
     /* how far down one may look before the camera car itself comes into the picture (radians) */
-    hood:o=>seqs.get(o.seq)?.hood??(Math.abs(o.spin||0)>60?HOOD+.045:HOOD), /* the camera stands over the front of the car: towards the back one sees more of the roof */
+    hood:o=>seqs.get(o.seq)?.[Math.abs(o.spin||0)>90?'back':'hood']??(Math.abs(o.spin||0)>60?HOOD+.045:HOOD), /* the camera stands over the front of the car: towards the back one sees more of the roof */
     /* part of the picture's height, at the bottom, where the dashboard of the camera car stands: it is cut away */
     crop:o=>seqs.get(o.seq)?.crop||0,
     /* a series whose directions are not reliable: whole pictures and short fades, nothing is bent */
