@@ -49,7 +49,7 @@ export async function begin(trip){
   const {track,mode,title}=trip,ride=$('#ride'),used=$('#world'),canvas=used.cloneNode(false),intro=$('.intro'),arrival=$('.arrival'),life=new AbortController(),{signal}=life;
   const on=(el,ev,fn,opt)=>(typeof el==='string'?$(el):el).addEventListener(ev,fn,{signal,...opt}),tap=(id,fn)=>on(id,'click',fn);
   const calmMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let view='seat',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null;
+  let view='seat',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false;
   let world=null,old=null,cabin=null,drive=plainDrive(trip),sound=null,facts=null,guide=null,photos=[],real=null,saveID=trip.id??null,trace,over,strip,ran=null,mph=false,B=null,veil=null,leads=null,seen=0,picked=false,C=null,ofWorld=[],ofPhoto=[];
   const S=()=>drive.state,left=()=>track.length-S().m;
   /* what the person chose, told to whatever moves the vehicle */
@@ -81,11 +81,15 @@ export async function begin(trip){
   function pause(){playing=false;controls()}
   function toggle(){if(!started)return enter();if(left()<1)jump(0);playing=!playing;last=0;arrival.hidden=true;controls()}
   function jump(m){
-    if(!started)enter(true);arrival.hidden=true;m=clamp(m,0,track.length);drive.seek(m);world?.seek?.(m);real?.seek?.(m);lastUI=0;
+    if(!started)enter(true);arrival.hidden=true;m=clamp(m,0,track.length);
+    /* the next picture belongs to another place: what one sees now stays until it is there, as in a film */
+    leap=land&&view==='real'&&leads&&m<track.length&&covered(m)?performance.now():0;if(leap)lift=0;
+    drive.seek(m,!!leap);world?.seek?.(m);real?.seek?.(m,!!leap);lastUI=0;
     if(m>=track.length)arrive();else controls()
   }
+  const covered=m=>real?.film?.street?.ahead?.(m)>.36&&!!real.cover?.some(c=>m>=c.from-12&&m<c.to-12);
   function arrive(){
-    if(!arrival.hidden)return;playing=false;lift=0;
+    if(!arrival.hidden)return;playing=false;lift=leap=0;
     $('#arrival').textContent=trip.dest||title;
     $('#summary').textContent=[km(track.length),profiles[mode].name,trip.seconds?(trip.about?'about ':'')+time(trip.seconds)+' in real life':''].filter(Boolean).join(' · ');
     guide?.arrival?.($('#arrivalGuide'));arrival.hidden=false;controls()
@@ -101,7 +105,7 @@ export async function begin(trip){
   function write(){
     const s=S(),m=s.m;trace?.(m);strip?.at(m);
     $('#speed b').textContent=Math.round(s.v*(mph?2.23694:3.6));
-    const e=facts?.edges.find(x=>m>=x.from&&m<x.to),far=view==='real'&&!seen?B?.nextPhotos(real?.cover,m):null,name=(e?.name||profiles[mode].name)+(view==='real'&&!seen?far==null?' · 3D, no more photos':' · 3D, photos in '+km(Math.max(10,Math.round(far/10)*10)):'');if(name!==shownRoad)$('#roadName').textContent=shownRoad=name;
+    const e=facts?.edges.find(x=>m>=x.from&&m<x.to),far=view==='real'&&!seen?B?.nextPhotos(real?.cover,m):null,name=(e?.name||profiles[mode].name)+(leap&&performance.now()-leap>600?' · fetching the photos here':view==='real'&&!seen?far==null?' · 3D, no more photos':' · 3D, photos in '+km(Math.max(10,Math.round(far/10)*10)):'');if(name!==shownRoad)$('#roadName').textContent=shownRoad=name;
     const grade=facts?.heights?strip.grade(m):null,g=$('#slope');g.hidden=grade==null||Math.abs(grade)<1.5;if(!g.hidden)g.textContent=(grade>0?'↗ ':'↘ ')+Math.abs(Math.round(grade))+'%';
     const next=track.turns.find(t=>t.at>m+4),near=next&&next.at-m<(mode==='auto'?420:220);
     const text=near?km(Math.max(10,Math.round((next.at-m)/10)*10))+'|'+next.instruction+'|'+(ARROW[next.type]||'Navigation2'):'';
@@ -113,23 +117,28 @@ export async function begin(trip){
   function tick(now){
     frame=0;if(dead)return;
     const dt=last?Math.min((now-last)/1000,.1):0;last=now;
-    if(started&&lift>0)lift=Math.max(0,lift-dt/6.2);
-    const run=playing&&lift<.25;if(run!==ran){ran=run;run?drive.play():drive.pause()}
+    if(leap){
+      const there=view==='real'&&leads?.(S().m);
+      if(!there&&view==='real'&&now-leap<3200&&covered(S().m)){world?.follow?.(S().m,{view:'seat',look:STILL,time:prefs.hour,speed:0,lift:0});if(now-lastUI>110){write();lastUI=now}ask();return}
+      leap=0;lastUI=0;cut=!!there;if(view==='real')seen=there?1:0
+    }
+    if(started&&lift>0)lift=Math.max(0,lift-dt/4.6);
+    const run=playing&&lift<.3;if(run!==ran){ran=run;run?drive.play():drive.pause()}
     if(prefs.self)drive.input?.({gas:keys.gas?1:0,brake:keys.brake?1:0});
     const s=drive.step(dt),inside=(view==='seat'||view==='real')&&cabin;
     /* photographs lead where there are good ones; the land fades out and in within a moment */
-    const lead=view==='real'&&leads?.(s.m)?1:0;seen=calmMotion||!dt?lead:clamp(seen+(lead?dt:-dt)/.7,0,1);if(ride.classList.contains('photo')!==seen>0){ride.classList.toggle('photo',seen>0);seen>0?real.show?.(s.m):real?.hide?.();named()}
+    const lead=view==='real'&&leads?.(s.m)&&lift<.06?1:0;if(land)world.share?.(view==='real'&&!!real?.thirsty); /* asked for from the start, shown when the flight ends in the vehicle */drive.hold?.(lead&&seen>.4?real.hold(drive.wish):Infinity);seen=calmMotion||!dt?lead:clamp(seen+(lead?dt:-dt)/.55,0,1);if(ride.classList.contains('photo')!==seen>0){ride.classList.toggle('photo',seen>0);seen>0?real.show?.(s.m):real?.hide?.();named()}
     if(!hold){look.yaw*=Math.exp(-dt*3.2);look.pitch*=Math.exp(-dt*3.2)}
     const shape={view:view==='real'?'seat':view,look:inside?STILL:look,time:prefs.hour,speed:s.v,lift:ease(lift)};
     let photo=0;
     try{
       const eye=inside?cabin.eye:null;
-      if(seen>0){let q=0;try{q=real.render(s.m,dt,{fov:eye?.fov,yaw:eye?eye.yaw:look.yaw,pitch:eye?eye.pitch:look.pitch,roll:eye?.roll||0,speed:s.v,step:ease(seen),...frameOf()})??1;unseen=0}catch(e){if(++unseen>5){console.warn('photographs',e);leads=null}}photo=Math.min(ease(seen),q);if(photo>.995)photo=1;if(photo>.5)reflect(now)}
-      if(world){
+      if(seen>0){let q=0;try{q=real.render(s.m,dt,{fov:eye?.fov,yaw:eye?eye.yaw:look.yaw,pitch:eye?eye.pitch:look.pitch,roll:eye?.roll||0,speed:s.v,step:ease(seen),cut,...frameOf()})??1;unseen=0;cut=false}catch(e){if(++unseen>5){console.warn('photographs',e);leads=null}}photo=Math.min(ease(seen),q);if(photo>.995)photo=1;if(photo>.5)reflect(now)}
+      if(world){if(land){
         if(inside){cabin.update({drive:s,light:photo>.5?tone||C?.PHOTO_LIGHT||B.PHOTO_LIGHT:world.sun,time:prefs.hour,look},dt);if(lift<.05)cabin.mirrorPass(photo>.5?null:world)}
         const up=eye&&photo>0?real.raised:null,see=up?.pitch?{...eye,pitch:eye.pitch+up.pitch,fov:2*Math.atan(Math.tan(eye.fov*rad/2)*up.near)/rad}:eye;if(photo<1)world.render(s.m,dt,{...shape,drive:s,eye:see,fov:see?.fov,lights:cabin?.lights,overlay:lift<.05&&(inside||photo>0)?r=>{if(photo>0)veil.draw(1-photo);if(inside)cabin.draw(r)}:null});
-        else{veil.clear();if(inside)cabin.draw(world.renderer)}
-      }else old?.render(s.m,s.v*3.6,{light:prefs.hour>20.5||prefs.hour<5.5?2:prefs.hour>18?1:0,view:{seat:0,chase:1,drone:2}[shape.view],look:look.yaw/rad,lift:shape.lift});
+        else{veil.clear();if(inside)cabin.draw(world.renderer);if(started)world.follow?.(s.m,shape)}
+      }}else old?.render(s.m,s.v*3.6,{light:prefs.hour>20.5||prefs.hour<5.5?2:prefs.hour>18?1:0,view:{seat:0,chase:1,drone:2}[shape.view],look:look.yaw/rad,lift:shape.lift});
       failed=0
     }catch(e){if(++failed>20){console.error(e);pause();toast('The picture stopped. Go back and start the ride again.');return}}
     sound?.update?.(s,dt);
@@ -141,11 +150,11 @@ export async function begin(trip){
   /* light and mirrors of the vehicle in the colours of the photograph; where the picture is a full circle, its back half stands in the mirrors */
   function reflect(now){
     if(!cabin||!C?.photoLight)return;
-    if(now-toneAt>2400){toneAt=now;const c=$('#real canvas');if(c)tone=C.photoLight(c)}
+    if(now-toneAt>2400){toneAt=now;const c=real.view||$('#real canvas');if(c)tone=C.photoLight(c)}
     const b=real.behind?.()||null,id=b?.id??null;if(id===rearOf||!cabin.behind)return;rearOf=id;
     if(!b){cabin.behind(null);return}if(!three)return;
-    if(!rear){const c=document.createElement('canvas');c.width=1024;c.height=512;rear=new three.CanvasTexture(c);rear.colorSpace=three.SRGBColorSpace;rear.generateMipmaps=false;rear.minFilter=three.LinearFilter;rear.wrapS=three.RepeatWrapping}
-    rear.image.getContext('2d').drawImage(b.image,0,0,1024,512);rear.needsUpdate=true;cabin.behind({texture:rear,kind:'round',turn:b.turn,horizon:b.horizon})
+    if(!rear){rear=new three.Texture(b.image);rear.flipY=false;rear.colorSpace=three.SRGBColorSpace;rear.generateMipmaps=false;rear.minFilter=three.LinearFilter;rear.wrapS=three.RepeatWrapping}
+    if(!b.image.width)return;rear.image=b.image;rear.needsUpdate=true;world.renderer.initTexture(rear);cabin.behind({texture:rear,kind:'round',turn:b.turn,horizon:b.horizon})
   }
   const ease=x=>x*x*(3-2*x),frameOf=()=>{const up=canvas.clientHeight>canvas.clientWidth;return {top:mode==='auto'?(up?.92:.95):1,floor:mode==='auto'?(up?-.3:-.35):up?-.42:-.8}};
 
@@ -250,7 +259,16 @@ export async function begin(trip){
     if(dead){cabin?.dispose();world.dispose();return}tell();
     credit(world.credits());size();
     /* each ride opens in the light that suits this road best; the slider changes it for this ride */const best=world.bestTime?.(trip.track.length*.3);if(!hourSet&&Number.isFinite(best)){prefs.hour=Math.min(22.5,Math.max(4.5,Math.round(best*2)/2));hour.value=prefs.hour;light()}
-    const shown=performance.now();while(!dead&&(world.ready(0)<.8)&&performance.now()-shown<9000){world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:1});wait('Laying the road',.6+.38*world.ready(0));await new Promise(r=>setTimeout(r,60))}
+    /* under the title everything the ride needs on the graphics card is made ready and tried out on a single point: the flight down and the first look from inside then cost no more than any other */
+    const shown=performance.now(),gl=world.renderer,W=await import('./warm.mjs'),far=world.parts?.(),near=world.parts?.(cabin?.glass);let late=false;if(cabin)cabin.update({drive:S(),light:world.sun,time:prefs.hour,look},.016);
+    const list=[...(far?[far]:[]),...(cabin?cabin.parts():[]),...(near&&cabin?.glass?[near]:[])],soon=new Promise(r=>setTimeout(r,7000));
+    await Promise.race([W.warm(gl,list,{stop:()=>dead||late}).then(()=>{if(dead||late||!cabin)return;gl.setScissorTest(true);gl.setScissor(0,0,1,1);veil.draw(1);gl.setScissorTest(false)}).catch(e=>console.warn('warm',e)),soon]);if(dead)return;late=true;
+    /* a picture counts as drawn when a point of it can be read back: only then the card has really done its first, slow work */
+    const raw=gl.getContext(),dot=new Uint8Array(4),drawn=()=>raw.readPixels(0,0,1,1,raw.RGBA,raw.UNSIGNED_BYTE,dot),tick=()=>new Promise(r=>{const t=performance.now();drawn();requestAnimationFrame(()=>r(performance.now()-t));setTimeout(()=>r(200),200)});
+    if(cabin)try{cabin.mirrorPass(world);cabin.mirrorPass(null);world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:0,overlay:r=>{veil.draw(.5);cabin.draw(r)}});await tick();veil.clear();cabin.draw(gl);await tick()}catch(e){console.warn('warm',e)}
+    far?.done();near?.done();
+    for(let calm=0;!dead&&(calm<3||world.ready(0)<.8)&&performance.now()-shown<9000;){world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:1});wait('Laying the road',.6+.38*world.ready(0));calm=await tick()<50?calm+1:0;if(calm>2)await new Promise(r=>setTimeout(r,60))}
+    land=true;
     if(dead)return
   }catch(e){
     if(dead)return;if(!trip.local)console.warn('3D world',e);

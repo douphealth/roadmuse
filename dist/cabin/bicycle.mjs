@@ -3,6 +3,7 @@
 import {Model,look,surf,sweep,tube,rbox,rrect,lathe,plate,stitches,curve,rounded,circle,I,T,S,RX,RY,RZ,at,add,sc,sub,cross,norm,len,mix,clamp,rad} from './model.mjs';
 import {hand} from './rider.mjs';
 import {steerAt} from './scooter.mjs';
+import {shownTurn} from '../real/chain.mjs';
 const paint={...look('#d65a10',.13),c:[.68,.138,.0035]},chrome=look('#e6e3dd',.09,1),alloy=look('#cbc8c2',.24,1),satin=look('#a9a6a0',.36,1),black=look('#161514',.42),rubber=look('#211e1c',.74,0,.5),tape=look('#8a5836',.58,0,.8),tapeDark=look('#3f2616',.8),thread=look('#e0c69a',.8),
   tyre=look('#191817',.86,0,.2),wall=look('#a9824f',.8,0,.2),steel=look('#d7d5d0',.16,1),brass=look('#c79a4a',.18,1),dark=look('#0a0a0a',.8);
 const EYE=[0,1.475,.075],HEAD=[0,.96,-.385],RAKE=17*rad,WHEEL=[0,.336,-.835],SCREEN=at(T(0,1.0855,-.5205),RX(-62*rad));
@@ -48,7 +49,7 @@ export function buildBicycle(){
   wheel.add(sweep(rrect(.0205,.017,.004,2),ring(.3035,64),{closed:true,up:t=>[0,Math.cos(t*2*Math.PI),Math.sin(t*2*Math.PI)]}),alloy);
   for(let k=0;k<28;k++){const a=k/28*2*Math.PI,s=k%2?1:-1,b=a+(k%4<2?.42:-.42);wheel.add(tube([[s*.030,Math.cos(b)*.019,Math.sin(b)*.019],[s*.001,Math.cos(a)*.297,Math.sin(a)*.297]],.00095,4,{caps:false}),steel);wheel.add(tube([[s*.0024,Math.cos(a)*.283,Math.sin(a)*.283],[s*.001,Math.cos(a)*.297,Math.sin(a)*.297]],.0021,5),alloy)}
   wheel.add(lathe([[.009,-.048],[.012,-.044],[.012,-.034],[.0215,-.033],[.0215,-.029],[.010,-.026],[.0092,0],[.010,.026],[.0215,.029],[.0215,.033],[.012,.034],[.012,.044],[.009,.048]],22),alloy,RZ(90*rad));wheel.add(tube([[0,.297,.006],[0,.268,.006]],.0032,7),black);
-  const wm=T(...WHEEL);
+  const wm=T(...WHEEL);let rolled=null,rolling=0;
   return {bakeName:'bicycle',eye:EYE,pivot:.01,lift:1.45,steered:true,dash:[0,1.12,-.49],shadow:{r:.62,at:[0,.98,-.42]},
     parts:[{name:'body',model:body},{name:'frame',model:FR,outside:true},{name:'bars',model:bars,on:'bars'},{name:'shell',model:shell,outside:true,on:'bars'},{name:'wheel',model:wheel,m:wm,on:'bars'}].filter(p=>p.model.vertices),
     lamps:[{at:[0,1.045,-.58],dir:[0,-.085,-1],intensity:70,angle:.42,penumbra:.9,distance:28}],
@@ -57,6 +58,6 @@ export function buildBicycle(){
     animate({d,meshes,live,night,M4,bars,units}){
       const u=units==='mph'?.621371:1;live.set({speed:(d.kmh||0)*u,grade:Math.round(d.grade||0),km:(d.m||0)/1000*u,cadence:Math.round((d.cadence||0)/2)*2,climb:0,units},night);
       bars.matrix.copy(M4(steerAt(HEAD,RAKE,clamp(d.wheel||0,-.6,.6))));bars.matrixWorldNeedsUpdate=true;
-      meshes.wheel.matrix.copy(M4(at(wm,RX(-(d.spin||0)%(2*Math.PI)))));meshes.wheel.matrixWorldNeedsUpdate=true
+      const now=d.spin||0;if(rolled!=null)rolling=(rolling+shownTurn(now-rolled,2*Math.PI/28))%(2*Math.PI);rolled=now;meshes.wheel.matrix.copy(M4(at(wm,RX(-rolling))));meshes.wheel.matrixWorldNeedsUpdate=true
     }}
 }
