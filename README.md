@@ -1,5 +1,9 @@
 # Roadmuse
 
+[Open Roadmuse](https://douphealth.github.io/roadmuse/) · [Published revision](https://douphealth.github.io/roadmuse/version.json) · [Build history](https://github.com/douphealth/roadmuse/actions)
+
+The source branch is `main`. GitHub Pages serves the root of `gh-pages`, which contains the tested contents of `dist/`, a `.nojekyll` marker and a generated `version.json` with the source commit and directory ID. Only changes to the site files affect the app. A documentation commit may be newer than the live build.
+
 Roadmuse is a browser-based route simulator with a static frontend. Choose two places or pins, select a car, motor scooter or bicycle, then start a guided ride. A recorded circuit in Monaco works without a search or routing request. Its layout is for simulation and does not imply public access.
 
 ## Try it locally
@@ -13,7 +17,18 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 
 Open [the local app](http://127.0.0.1:8080/). Use HTTP on localhost or HTTPS on a deployed host. Opening the HTML file directly will block modules and the scenery worker.
 
-## Hosting
+## Publishing from main
+
+Use the following commands in Bash or Git Bash for a checked manual release. Run the first command for local verification. The second requires an authenticated Git checkout of this repository with push access and the latest committed version of `origin/main`.
+
+```sh
+bash scripts/publish-pages.sh --check
+bash scripts/publish-pages.sh --publish
+```
+
+The script verifies the tests and module syntax, stages the committed website in an isolated Git index and checks the previous release before a fast-forward push. It stops for an unexpected remote, a stale source or different site files on the publishing branch. After the Pages run succeeds, compare the live `version.json` with the tested source. To roll back, revert the affected change on a review branch, run the checks and publish the corrected `main`. The previous release stays available in Git history.
+
+## Alternative hosting
 
 Serve the contents of `dist` as the website root. For a Git-connected Cloudflare Pages project use production branch `main`, no framework, build command `node --test tests/roadmuse.test.mjs`, and output directory `dist`. Keep access private while testing. A GitHub push alone does not configure hosting.
 
