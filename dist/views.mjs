@@ -67,26 +67,36 @@ export async function showMap({places,select=0,accept,trip,m=0,seek}){
   }
   requestAnimationFrame(()=>{if(!closed){map.invalidateSize();fit()}})
 }
-export function showPhotos(track,m,seek){
-  let ctrl,frame,at=m;
-  const el=dialog('Street photos',true,()=>{ctrl?.abort();frame?.remove()});
+export function showPhotos(track,m,seek,mode){
+  let ctrl,at=m,rolling=false,timer;
+  const el=dialog('Street photos',true,()=>{clearTimeout(timer);ctrl?.abort()});
   const box=node('div'),msg=node('p',{className:'hint',role:'status'}),where=node('span'),external=node('a',{className:'btn primary',target:'_blank',rel:'noreferrer',textContent:'Open Google Street View'});
   const go=(d)=>{at=clamp(at+d,0,track.length);seek(at);load()};
   const prev=button('−50 m',()=>go(-50),'chip'),next=button('+50 m',()=>go(50),'chip');
-  const controls=node('div',{className:'row'},prev,where,next);
-  el.append(controls,msg,box,external,node('p',{className:'hint'},'Nearby images can show a different street or date. Each step changes the route position. Google opens separately, subject to coverage.'));
+  const roll=button('Play photos',()=>{
+    if(rolling){stop();return}
+    rolling=true;roll.textContent='Pause';load()
+  },'chip active');
+  function stop(){rolling=false;clearTimeout(timer);roll.textContent='Play photos'}
+  const controls=node('div',{className:'row photos'},prev,where,next,roll);
+  el.append(controls,msg,box,external,node('p',{className:'hint'},'Each step follows the route. Nearby photos may show an adjacent street. Vehicle overlay is simulated. Playback stops at gaps in coverage.'));
   async function load(){
-    ctrl?.abort();ctrl=new AbortController();const {signal}=ctrl;
+    clearTimeout(timer);ctrl?.abort();ctrl=new AbortController();const {signal}=ctrl;
     where.textContent=km(at);prev.disabled=at<=0;next.disabled=at>=track.length;
     box.replaceChildren();external.href=streetURL(track,at);
     msg.textContent='Checking Panoramax within 35 m…';
     try{
       const data=await photos(track,at,signal);if(signal.aborted)return;
-      if(!data){msg.textContent='No Panoramax photo within 35 m. Try Google Street View for this point.';return}
+      if(!data){stop();msg.textContent='No Panoramax photo within 35 m. Try Google Street View for this point.';return}
       msg.textContent='Panoramax · '+Math.round(data.distance)+' m away'+(data.date?' · '+data.date:'');
-      frame=node('iframe',{className:'photoFrame',title:'Panoramax street photo',src:data.url,referrerPolicy:'no-referrer',allowFullscreen:true});
-      box.append(frame,node('a',{href:data.url,target:'_blank',rel:'noreferrer'},'Open in Panoramax'))
-    }catch{if(!signal.aborted)msg.textContent='Panoramax is unavailable. Try Street View for this position.'}
+      const {showPicture}=await import('./photos.mjs');
+      if(signal.aborted)return;
+      const loaded=await showPicture(box,data,track.bearing(at),signal,mode);
+      if(!signal.aborted&&rolling){
+        if(!loaded||at>=track.length)stop();
+        else timer=setTimeout(()=>go(20),2400)
+      }
+    }catch{if(!signal.aborted){stop();msg.textContent='Panoramax is unavailable. Try Street View for this position.'}}
   }
   load()
 }

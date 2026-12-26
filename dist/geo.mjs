@@ -137,11 +137,13 @@ export function streetURL(track,m){
 }
 export async function photos(track,m,signal){
   const point=track.at(m),url=new URL(services.photo);
-  url.search=new URLSearchParams({place_position:point.join(','),limit:8});
+  const d=36/meter,k=d/Math.max(.05,Math.cos(point[1]*rad));
+  url.search=new URLSearchParams({bbox:[point[0]-k,point[1]-d,point[0]+k,point[1]+d].join(','),limit:70});
   const data=await getJSON(url,{signal,ms:6200});
   const options=data.features.filter(f=>isLL(f.geometry?.coordinates)&&/^[a-f0-9-]{36}$/i.test(f.id)).map(f=>({
-    distance:dist(point,f.geometry.coordinates),date:String(f.properties?.datetime||'').slice(0,10),
+    feature:f,distance:dist(point,f.geometry.coordinates),date:String(f.properties?.datetime||'').slice(0,10),
     url:'https://api.panoramax.xyz/?focus=pic&pic='+f.id+'&xyz='+Math.round(track.bearing(m))%360+'/0/15'
   }));
-  return options.filter(o=>o.distance<=35).sort((a,b)=>a.distance-b.distance)[0];
+  const score=o=>o.distance+(o.feature.properties?.['pers:interior_orientation']?.field_of_view===360?0:6);
+  return options.filter(o=>o.distance<=35).sort((a,b)=>score(a)-score(b))[0];
 }

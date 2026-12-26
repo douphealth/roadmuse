@@ -34,7 +34,7 @@ export function makeWorld(canvas,trip,changed){
     c.beginPath();for(let i=0;i<pts.length;i++){const p=pts[i];if(i)c.lineTo(p[0],p[1]);else c.moveTo(p[0],p[1])}
     if(width){c.strokeStyle=col;c.lineWidth=width;c.stroke()}else{c.closePath();c.fillStyle=col;c.fill()}
   }
-  function face(p,col){
+  function face(p,col,seal=false){
     const near=.55;
     let out=[],a=p[p.length-1];
     if(!a)return;
@@ -44,7 +44,7 @@ export function makeWorld(canvas,trip,changed){
       }
       if(b[1]>near)out.push(pr(b));a=b
     }
-    if(out.length>=3)shape(out,col)
+    if(out.length>=3){shape(out,col);if(seal){c.lineWidth=.85;c.strokeStyle=col;c.stroke()}}
   }
   function gradient(y0,y1,...colors){
     const g=c.createLinearGradient(0,y0,0,y1);colors.forEach((v,i)=>g.addColorStop(i/(colors.length-1),v));return g
@@ -122,19 +122,31 @@ export function makeWorld(canvas,trip,changed){
       faces.push({i,j,d,dx,dz})
     }
     if(!faces.length)return;
-    c.globalAlpha=clamp(1.25-depth/230,.10,1);
+    c.globalAlpha=clamp(1.58-depth/178,.46,1);
     for(const {i,j,d,dx,dz} of faces.sort((a,b)=>b.d-a.d)){
       const a=foot[i],b=foot[j],len=Math.hypot(dx,dz);
       const wall=(u,y)=>[a[0]+u*dx,a[1]+u*dz,y];
       const dark=dx*.37>dz;
+      const glaze=drawAt===2?'#253148':dark?'#344d59':'#557980';
       face([a,b,roof[j],roof[i]],dark?shade[index]:walls[index]);
-      if(d>112||len<2.1)continue;
+      if(d>136||len<2.1)continue;
+      face([wall(0,0),wall(1,0),wall(1,.38),wall(0,.38)],dark?'#735f56':'#b59d89');
       face([wall(0,height-.32),wall(1,height-.32),roof[j],roof[i]],dark?'#784e43':'#b96b4a');
       const nx=Math.min(9,Math.floor(len/2.65)),ny=Math.min(9,Math.max(1,Math.floor(height/3.2)));
       for(let k=0;k<nx;k++)for(let row=0;row<ny;row++){
         const l=(k+.3)/nx,r=(k+.7)/nx,lo=height*(row+.27)/ny,hi=height*(row+.74)/ny;
-        face([wall(l,lo),wall(r,lo),wall(r,hi),wall(l,hi)],drawAt===2&&rand(row+k*40+index)>.54?'#fff5b0':dark?'#35494f':'#46666b');
-        if(d<42)face([wall(l-.026,lo-.12),wall(r+.026,lo-.12),wall(r+.026,lo),wall(l-.026,lo)],'#fee7c6')
+        face([wall(l,lo),wall(r,lo),wall(r,hi),wall(l,hi)],drawAt===2&&rand(row+k*40+index)>.54?'#fff5b0':glaze);
+        if(d<52){
+          face([wall(l,lo),wall(r,lo+.09),wall(r,hi),wall(l,hi*.96)],'#13253035');
+          face([wall(l,hi-.22),wall(r,hi-.22),wall(r,hi),wall(l,hi)],'#09192360');
+          const mid=(l+r)/2;
+          face([wall(mid-.03/nx,lo),wall(mid+.03/nx,lo),wall(mid+.03/nx,hi),wall(mid-.03/nx,hi)],'#ecddbd');
+          if(k%2===0&&row===0&&len>6){
+            face([wall(l,.01),wall(r,.01),wall(r,lo),wall(l,lo)],'#465450');
+            face([wall(l-.045,hi-.11),wall(r+.045,hi-.11),wall(r+.03,hi+.25),wall(l-.03,hi+.25)],index%2?'#306256':'#af533a')
+          }
+        }
+        if(d<48)face([wall(l-.026,lo-.12),wall(r+.026,lo-.12),wall(r+.026,lo),wall(l-.026,lo)],'#fee7c6')
       }
     }
     if(eye>height)face(roof,'#ae694f');c.globalAlpha=1
@@ -182,6 +194,13 @@ export function makeWorld(canvas,trip,changed){
     c.save();c.translate(w/2,h/2);c.rotate(-steer*(mode==='auto'?.009:.04)*(view===2?0:1));c.translate(-w/2,-h/2);
     sky(angle,light);
     const blocks=mapped();
+    const urban=ready&&blocks.length>14;
+    const asphalt=gradient(horizon,h,'#82868a','#4c5056','#252c35');
+    for(const {t,depth} of blocks){
+      if(depth<0||depth>105)continue;
+      const feet=t.points.map(p=>vector(p)),s=Math.min(t.height*.6,14);
+      face(feet.map(([x,z])=>[x-s,z+s*.34,0]),'#14222d36')
+    }
     const half=mode==='bicycle'?2.15:3.52,offset=mode==='bicycle'?.71:1.28;
     const ring=[];
     for(let i=Math.floor((m-18)/3)*3;i<=m+268;i+=3){
@@ -195,16 +214,30 @@ export function makeWorld(canvas,trip,changed){
     for(let i=ring.length-1;i>0;i--){
       const a=ring[i],b=ring[i-1];
       if(Math.max(a.z,b.z)<-1)continue;
-      const strip=(x1,x2,color,y=0)=>face([a.p(x1,y),a.p(x2,y),b.p(x2,y),b.p(x1,y)],color);
+      const strip=(x1,x2,color,y=0)=>face([a.p(x1,y),a.p(x2,y),b.p(x2,y),b.p(x1,y)],color,color===asphalt);
       strip(-half-.55,half+.55,'#afa993');
-      strip(-half,half,gradient(horizon,h,'#828588','#47494d','#30343c'));
+      strip(-half,half,asphalt);
+      if(a.z<100){
+        strip(-half,-half+.32,'#17202b42');strip(half-.35,half,'#151e293d');
+        if(urban){
+          strip(half+.13,half+1.75,'#bfbaa6');strip(-half-.13,-half-1.75,'#bfbaa6');
+          strip(half,half+.15,'#737366');strip(-half,-half-.15,'#737366')
+        }
+      }
       for(const side of [1,-1]){
         strip(side*(half-.2),side*(half-.11),'#eee6cc');
         strip(side*(half-.5),side*(half-.45),'#ffffff0d');
-        if(a.m%12===0&&a.z<144)objects.push({z:a.z,post:a.p(side*(half+.36)),side});
-        if(a.m%15===0&&a.z<151&&a.z>2&&rand(a.m+side)>.18&&(!ready||blocks.length<9)){
-          const t=a.p(side*(half+4.4+rand(a.m+22*side)*9));
-          if(!ready||blocks.length<4||side===1)objects.push({z:t[1],tree:t,seed:a.m+side,narrow:rand(a.m-4)>.52})
+        if(!urban&&a.m%12===0&&a.z<144)objects.push({z:a.z,post:a.p(side*(half+.36)),side});
+        if(a.m%30===0&&a.z>1&&a.z<130&&side===1&&urban)objects.push({z:a.z,light:a.p(half+1.1)});
+        if(a.m%(urban?24:15)===0&&a.z<151&&a.z>2&&rand(a.m+side)>.16){
+          const t=a.p(side*(half+(urban?1.52:3.1+rand(a.m+22*side)*7)));
+          if(t[1]>2){
+            objects.push({z:t[1],tree:t,seed:a.m+side,narrow:rand(a.m-4)>.59});
+            if(t[1]<85){
+              const trunk=pr(t),sz=focal/t[1];
+              c.fillStyle='#182a392e';c.beginPath();c.ellipse(trunk[0]-side*sz*1.85,trunk[1]+sz*.04,sz*2.9,sz*.19,-side*.08,0,TAU);c.fill()
+            }
+          }
         }
       }
       if(a.m%9===0&&mode!=='bicycle')strip(-.067,.067,'#fff4d2');
@@ -222,13 +255,20 @@ export function makeWorld(canvas,trip,changed){
     for(const o of objects){
       if(o.build)building(o.build);
       else if(o.tree)tree(o.tree,o.seed,o.narrow);
+      else if(o.light){
+        const p=o.light;if(p[1]<1)continue;
+        const [x,y]=pr(p),s=focal/p[1];
+        c.fillStyle='#435255';c.fillRect(x,y-s*6.2,s*.09,s*6.2);
+        c.fillRect(x-s*1.3,y-s*6.2,s*1.38,s*.08);c.fillRect(x-s*1.55,y-s*6.22,s*.8,s*.14);
+        if(light)disc(x-s*1.2,y-s*6.1,s*.12,'#ffecaa')
+      }
       else if(o.post[1]>.8){
         const [x,y]=pr(o.post),s=focal/o.post[1];if(x<-s||x>w+s)continue;
         c.fillStyle='#f9edce';c.fillRect(x,y-s*.85,s*.105,s*.85);c.fillStyle='#263637';c.fillRect(x,y-s*.77,s*.105,s*.21);c.fillStyle=o.side>0?'#ff8b43':'#f9d775';c.fillRect(x,y-s*.73,s*.1,s*.075)
       }
     }
     c.fillStyle=gradient(horizon-h*.12,horizon+h*.07,'#ffefcc00','#ffefcc21','#ffefcc00');c.fillRect(-w,horizon-h*.12,w*3,h*.19);
-    if(light){c.fillStyle=light===2?'rgba(13,25,57,.56)':'rgba(255,111,39,.14)';c.fillRect(-w,-h,3*w,3*h)}
+    if(light){c.fillStyle=light===2?'rgba(13,25,57,.63)':'rgba(255,111,39,.14)';c.fillRect(-w,-h,3*w,3*h)}
     if(light===2){
       const g=c.createRadialGradient(w/2,h*.67,0,w/2,h*.67,w*.35);g.addColorStop(0,'#ffebae55');g.addColorStop(1,'#ffe9b100');
       shape([[w*.4,horizon+9],[w*.6,horizon+9],[w,h],[0,h]],g)

@@ -86,7 +86,7 @@ export function begin(trip){
     $('#save').setAttribute('aria-label',saveID?'Saved on this device':'Save route');$('#save').title=saveID?'Saved on this device':'Save route';
     sound?.change(playing,speed);schedule()
   }
-  function pause(){playing=false;controls()}
+  function pause(){playing=false;speed=0;controls()}
   function finishIntro(){
     inIntro=false;intro.hidden=true;last=0;dirty=true;lastUI=-1000;
     if(trip.offset>80)toast('Nearest routable point is up to '+km(trip.offset)+' from your pins.');
@@ -103,7 +103,7 @@ export function begin(trip){
     arrival.hidden=false;controls()
   }
   function toggle(){
-    if(inIntro)finishIntro();if(at>=track.length)jump(0);playing=!playing;last=0;controls()
+    if(inIntro)finishIntro();if(at>=track.length)jump(0);playing=!playing;if(!playing)speed=0;last=0;controls()
   }
   function update(){
     trace(at);const val=Math.round(10000*at/track.length);scrub.value=val;
@@ -170,7 +170,7 @@ export function begin(trip){
   on(document,'fullscreenchange',()=>{$('#full').innerHTML=icon(document.fullscreenElement?'Minimize':'Maximize');size()});
   function openMap(){pause();showMap({trip,m:at,seek:jump}).catch(()=>toast('The map could not open.'))}
   bind('#mapView',openMap);bind('#mini',openMap);
-  bind('#street',()=>{pause();showPhotos(track,at,jump)});
+  bind('#street',()=>{pause();showPhotos(track,at,jump,mode)});
   on(worldCanvas,'pointerdown',e=>{worldCanvas.setPointerCapture(e.pointerId);hold={x:e.clientX,angle:look}});
   on(worldCanvas,'pointermove',e=>{if(hold){look=clamp(hold.angle+(hold.x-e.clientX)/worldCanvas.clientWidth*110,-69,69);schedule()}});
   on(worldCanvas,'lostpointercapture',()=>{hold=null;schedule()});
@@ -178,7 +178,7 @@ export function begin(trip){
   on(document,'visibilitychange',()=>{if(document.hidden){pause();cancelAnimationFrame(anim);anim=0}else{last=0;schedule()}});
   on(document,'keydown',e=>{
     if($('#modal').open||e.altKey||e.ctrlKey||e.metaKey||e.target===scrub)return;
-    if(e.code==='Space'&&!(e.target.tagName==='BUTTON'&&e.target.matches(':focus-visible'))){e.preventDefault();toggle()}
+    if(e.code==='Space'&&!(e.target.tagName==='BUTTON'&&e.target!==play&&e.target.matches(':focus-visible'))){e.preventDefault();toggle()}
     if(e.key==='ArrowRight')jump(at+50);if(e.key==='ArrowLeft')jump(at-50);
     if(e.key==='Escape'){if(inIntro)finishIntro();else pause()}
   });

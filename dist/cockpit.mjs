@@ -1,9 +1,9 @@
 // Procedurally shaded instrument panels. Wheel and handlebars steer with track curvature.
 export function cockpit(c,w,h,mode,steer,speed,shown){
   c.save();
-  const scale=Math.min(h/870,Math.max(w/1430,h/1280));
+  const scale=Math.min(h/810,Math.max(w/1320,h/1360));
   const a=w/(2*scale);
-  c.translate(w*.5,h*(1.0-shown*.08)+(1-shown)*h*.42);
+  c.translate(w*.5,h-Math.min(h*.26,w<680?170:125)*shown+(1-shown)*h*.42);
   c.scale(scale,scale);
   function paint(color,line=0){
     if(line){c.lineWidth=line;c.strokeStyle=color;c.stroke()}else{c.fillStyle=color;c.fill()}

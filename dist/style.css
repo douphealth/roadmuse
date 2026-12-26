@@ -11,7 +11,7 @@ button,.btn{border:none;background:none;display:inline-flex;align-items:center;j
 button:active{transform:scale(.97)}
 button:disabled{opacity:.6;cursor:progress}
 a{text-underline-offset:3px}
-svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg[data-id]{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;flex:none}
 :focus-visible{outline:3px solid var(--acid);outline-offset:3px}
 .sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 #planner{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;min-height:100svh;min-height:100dvh;padding:clamp(21px,3.8vh,54px) var(--edge) max(25px,env(safe-area-inset-bottom),4vh)}
@@ -66,7 +66,7 @@ form{width:clamp(408px,32vw,510px);max-width:100%;margin-top:clamp(24px,4vh,48px
 .vehicle:has(:focus-visible){outline:3px solid white;outline-offset:2px}
 .primary{border-radius:15px;width:100%;min-height:60px;letter-spacing:-.025em;font-size:18px;background:var(--acid);color:var(--ink);box-shadow:0 4px 20px #0001}
 .primary:hover{background:#e2ff8a;box-shadow:0 4px 24px #d6fc6529}
-[data-id=Play],[data-id=Pause]{fill:currentColor;stroke-width:1.5}
+svg[data-id=Play],svg[data-id=Pause]{fill:currentColor;stroke-width:1.5}
 #start svg{width:19px;height:19px}
 .quick{gap:13px;justify-content:center;margin-top:8px}
 .quick span{height:13px;width:1px;background:#ffffff55}
@@ -95,7 +95,7 @@ h2{font-size:26px;letter-spacing:-.04em}
 .item-name{flex:1;min-width:0;overflow-wrap:anywhere}
 #map,.photoFrame{height:min(53vh,530px);width:100%;border-radius:14px;background:#303e3e;border:0}
 #map{color:var(--ink);isolation:isolate;cursor:crosshair}
-#map .leaflet-control a{color:var(--ink)!important}
+#map .leaflet-overlay-pane svg{max-width:none;max-height:none}#map .leaflet-control a{color:var(--ink)!important}
 .mapLabel{border-radius:50%;background:#162e2b;color:var(--acid);font:700 15px/25px DM;text-align:center;border:2px solid #fff;box-shadow:0 2px 6px #0006}
 #body .chip{flex:1;border:1px solid var(--line);border-radius:14px;padding:0 15px;min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:block;font-size:14px}
 #body .chip.active{color:var(--acid);border-color:var(--acid)}
@@ -112,7 +112,7 @@ h2{font-size:26px;letter-spacing:-.04em}
  nav{gap:12px}.navbtn{font-size:14px;padding:0}.navbtn svg{width:18px}.navbtn .wide{display:none}.help{width:37px;height:37px;min-height:37px}
  .cover{background:#101b1b}.cover img{height:clamp(310px,51svh,580px);object-position:86% 60%}
  .cover:after{background:linear-gradient(180deg,#081618aa,transparent 24%,transparent 55%,#101b1b 99%);height:clamp(310px,51svh,580px)}
- .main{width:100%;margin:auto 0 15px;padding-top:clamp(165px,calc(45svh - 115px),420px)}
+ .main{width:100%;margin:auto 0 8px;padding-top:clamp(165px,calc(45svh - 115px),420px)}
  .kicker{font-size:11px;letter-spacing:.15em;gap:7px;text-shadow:0 1px 6px #000}.kicker svg{width:16px}
  h1{font-size:clamp(41px,11.3vw,68px);margin:8px 0 11px}.lead{font-size:clamp(14px,3.9vw,18px)}
  form{margin-top:21px;width:100%}.field{height:66px;gap:11px}.field>svg{width:20px}.input input{font-size:16px}.input{padding-right:20px}
@@ -192,3 +192,7 @@ h2{font-size:26px;letter-spacing:-.04em}
   .utilities #speed{font-size:12px;gap:4px;position:fixed;bottom:85px;left:10px;padding:0 10px}
   .arrival{padding:12px;top:40%}.arrival .primary{min-height:42px}.arrival .kicker{display:none}
 }
+.photoFrame{object-fit:contain;display:block}.panorama{display:block;width:100%;height:auto;aspect-ratio:2/1;max-height:49vh;touch-action:none;cursor:grab;border-radius:14px;min-height:min(220px,40vh)}
+.photos>span{white-space:nowrap;min-width:52px;text-align:center}
+@media(max-width:600px){#body .photos .chip{padding:0 6px;font-size:13px}.photos{gap:4px}#body .photos button:last-child{flex:1.55}.photos>span{font-size:13px}#body .hint{font-size:13px}}
+.photoWrap{position:relative}.photoToggle{position:absolute;top:10px;right:10px;padding:0 12px;font-size:13px;border-radius:20px;min-height:37px}.photos button:disabled{cursor:default}
