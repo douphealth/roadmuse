@@ -2,14 +2,15 @@
 import {Group} from '../lib/three.mjs';
 import {hazed} from './road.mjs';
 import {clamp} from './util.mjs';
+import {shownTurn} from '../real/chain.mjs';
 import {coupe,underShadow} from './coupe.mjs';
 import {cyclist,scooterist} from './people.mjs';
 export function makeVehicle(mode,shared){
   const group=new Group(),bin=[],H=(m,o)=>{hazed(m,shared,o);bin.push(m);return m},car=mode==='auto'?coupe(H):null,two=car?null:mode==='bicycle'?cyclist(H):scooterist(H),wheels=(car||two).wheels,front=(car||two).front;
   group.add(car?underShadow(2.25,4.75):mode==='bicycle'?underShadow(.7,1.9,.4):underShadow(.95,2.1,.5),car?car.car:two.group);
-  let ph=0,last=null,turn=0;
+  let ph=0,last=null,turn=0;const pitch=6.28319/(car?5:mode==='bicycle'?28:5); /* angle from one spoke to the next */
   return {group,update(m,at,o,dt,sky){
-    let d=last==null?0:m-last;last=m;if(Math.abs(d)>30)d=0;for(const [w,r] of wheels)w.rotation.x=(w.rotation.x-d/r)%6.28319;
+    let d=last==null?0:m-last;last=m;if(Math.abs(d)>30)d=0;for(const [w,r] of wheels)w.rotation.x=(w.rotation.x-shownTurn(d/r,pitch))%6.28319;
     const D=o.drive,brake=D?clamp(D.brake||0,0,1):0,acc=D?clamp(D.a||0,-6,4):0,v=D?.v??o.speed??0,k=1-Math.exp(-Math.min(dt||0,.1)*6);
     turn+=(clamp(-at.curve*(car?2.6:1.3),car?-.55:-.3,car?.55:.3)-turn)*(dt?k:1);for(const h of front)h.rotation.y=turn;
     if(car){const side=clamp(v*v*at.curve,-6,6);car.body.rotation.set(clamp(acc*.0045,-.028,.02),0,clamp(side*.0045,-.028,.028));car.body.position.y=-.004+Math.sin(m*1.7)*.0012*Math.min(1,v/8)}

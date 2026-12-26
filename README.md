@@ -49,10 +49,10 @@ bash scripts/publish-pages.sh --publish
 | --- | --- |
 | `index.html`, `style.css`, `ride.css`, `real.css` | Planner, ride and dialogs |
 | `app.mjs`, `ui.mjs`, `geo.mjs` | Search, routing, saved routes, imports, geometry |
-| `ride.mjs`, `timeline.mjs`, `blend.mjs`, `edges.mjs` | The ride page: keeps world, vehicle, photographs and guide at the same metre |
+| `ride.mjs`, `timeline.mjs`, `blend.mjs`, `edges.mjs`, `warm.mjs` | The ride page: keeps world, vehicle, photographs and guide at the same metre; `warm.mjs` makes everything ready on the graphics card before the ride begins |
 | `world3.mjs`, `world/` | Land, road, houses, plants, water, sky, vehicle from outside |
 | `cabin.mjs`, `cabin/`, `drive.mjs`, `sound.mjs` | The driver’s seat, the motion, the sound |
-| `real.mjs`, `real/`, `films/` | Street photographs in motion, photographs of places |
+| `real.mjs`, `real/`, `films/` | Street photographs in motion, photographs of places. `real/chain.mjs` holds the rules that keep the ride going forward (`tests/smooth.test.mjs`) |
 | `guide.mjs` | The route guide |
 | `world.mjs`, `cockpit.mjs`, `scenery.mjs` | The simple view without WebGL 2 |
 | `lib/` | three.js and Leaflet with their notices |

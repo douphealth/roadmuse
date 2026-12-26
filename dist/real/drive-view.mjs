@@ -1,166 +1,201 @@
 /* "The real road": the street photographs of a road as a continuous drive, seen from the driver's own eye.
-   Two neighbouring photographs give the true shape of what stands along the road (depth.mjs). The eye moves through that shape; the near photograph
-   is laid on it and the next one takes over late and quickly, already in the right place. So walls and trees pass by as they do in a car. No slideshow.
-   createDriveView(canvas, track, street, {onFrame}) -> { render(m, {dt, speed, fov, yaw, pitch, roll}), ready(m), prefetch(m), resize(), dispose(), lost }
+   Two neighbouring photographs give the true shape of what stands along the road, and how the camera really moved (depth.mjs). The eye moves through that shape; the near photograph
+   is laid on it and the next one takes over, already in the right place. So walls and trees pass by as they do in a car. No slideshow, and never a step back.
+   Which pictures are used, when one follows the other and how fast one may drive: chain.mjs. Loading and unpacking: pictures.mjs, a worker. Here one frame costs one frame: at most one strip
+   of a picture goes to the graphics card, nothing is unpacked, nothing is worked out.
+   createDriveView(canvas, track, street, {onFrame}) -> { step(m), lead(m), hold(want), render(m, {dt, speed, fov, yaw, pitch, roll}), ready(m), prefetch(m), resize(), dispose(), lost }
    fov = degrees, upright; yaw right +, pitch up +, roll clockwise +, in radians: the same as cabin.eye. Without fov the view chooses its own frame. */
 import {delta,rad,clamp} from '../geo.mjs';
-import {GW,GH,directions,modelInverse,solve,add} from './depth.mjs';
+import {GW,GH,directions} from './shape.mjs';
+import {spacing,follow,handover,limit,leader,smooth,FAR} from './chain.mjs';
+import {createPictures} from './pictures.mjs';
 const SEE=`precision highp float;uniform float early;
-uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb;uniform vec4 ra,rb;uniform vec4 wa,wb;uniform vec2 pt;uniform vec3 ga,gb;uniform float mixv,fade,up,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
+uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb,wa,wb;uniform vec2 fine2,rim2;uniform vec3 ga,gb,pa,pb;uniform mat3 ma,mb;uniform float mixv,fade,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
 uniform vec2 fov;uniform mat3 cam;
 const float PI=3.14159265;
-/* a place, seen from the eye -> the same place in the frame of a camera. r = [right, ahead, turn, has sharp middle], p = looks up by */
-vec3 own(vec4 r,float p,vec3 X){vec3 d=X-vec3(r.x,up,r.y);float c=cos(r.z),s=sin(r.z);d=vec3(c*d.x+s*d.z,d.y,-s*d.x+c*d.z);c=cos(p);s=sin(p);return vec3(d.x,c*d.y-s*d.z,s*d.y+c*d.z);}
 /* the grain of asphalt, fixed to the ground: it runs under the wheels as one rides */
 float dot1(vec2 p){p=fract(p*vec2(.1031,.1137));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x*13.7);}
 float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dot1(i),dot1(i+vec2(1.,0.)),f.x),mix(dot1(i+vec2(0.,1.)),dot1(i+1.),f.x),f.y);}
-float grain(vec2 p){p+=400.;float far=smoothstep(4.,11.,length(p-400.));return 1.+mix(.2,.05,far)*(soft(p*16.)-.5)+.1*(soft(p*3.1)-.5)+.05*(soft(p*.7)-.5);}
-/* colour there, and how much of it there is. f = [0 full circle / 1 flat, half width, half height, horizon] as tangents */
-vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 r,vec4 w,float p,vec3 X){
-  vec3 d=own(r,p,X);
+uniform vec3 rough; /* how much of each size of grain the eye can still follow at this speed: what moves on by half its own size from one frame to the next would seem to run backwards */
+float grain(vec2 p){p+=400.;float far=smoothstep(4.,11.,length(p-400.));return 1.+rough.x*mix(.2,.05,far)*(soft(p*16.)-.5)+rough.y*.1*(soft(p*3.1)-.5)+rough.z*.05*(soft(p*.7)-.5);}
+/* colour there, and how much of it there is. M, P = turn and place of the camera, f = [0 full circle / 1 flat, half width, half height, horizon] as tangents,
+   s = how much of the sharper copy h is shown, w = where that lies, o = flat pictures: from where on they fade towards their edge */
+vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 w,float s,float o,mat3 M,vec3 P,vec3 X){
+  vec3 d=M*(X-P);
   if(f.x<.5){
-    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),edge=mix(f.y,f.w,smoothstep(1.7,2.5,abs(a))),free=smoothstep(edge,edge+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,edge+.03)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free);if(e<edge){/* under the car lies road: its own edge goes on for a hand's breadth and then passes into the plain colour of the road ahead */float q=edge-e,k=.03+.2*smoothstep(0.,.3,q),side=abs(sin(a))*length(d.xz),c0=fract(.5+f.z);vec3 far=vec3(0.);float g=grain(d.xz);for(int i=-3;i<4;i++){float o=float(i)/3.;far+=texture2D(t,vec2(fract(c0+o*.028),u.y-.012*abs(o))).rgb;if(i!=0)col.rgb+=texture2D(t,vec2(fract(u.x+k*o),u.y)).rgb;}col.rgb=mix(col.rgb,far*g,smoothstep(-.01,.06,q)*(1.-smoothstep(1.8,3.6,side)))/7.;} /* f.y ahead, f.w behind: below that stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
-    if(r.w>.5){vec2 q=vec2(fract(u.x-w.x),u.y-w.y)/w.zw;float rim=.022/w.z,k=smoothstep(0.,rim,q.x)*(1.-smoothstep(1.-rim,1.,q.x))*smoothstep(0.,.02,q.y)*(1.-smoothstep(.98,1.,q.y));if(k>0.)col.rgb=mix(col.rgb,texture2D(h,q).rgb,k*(r.w-.5)*2.);}
+    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),edge=mix(f.y,f.w,smoothstep(1.7,2.5,abs(a))),free=smoothstep(edge,edge+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,edge+.03)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free);if(e<edge){/* under the car lies road: its own edge goes on for a hand's breadth and then passes into the plain colour of the road ahead */float q=edge-e,k=.03+.2*smoothstep(0.,.3,q),side=abs(sin(a))*length(d.xz),c0=fract(.5+f.z);vec3 far=vec3(0.);float g=grain(d.xz);for(int i=-3;i<4;i++){float o1=float(i)/3.;far+=texture2D(t,vec2(fract(c0+o1*.028),u.y-.012*abs(o1))).rgb;if(i!=0)col.rgb+=texture2D(t,vec2(fract(u.x+k*o1),u.y)).rgb;}col.rgb=mix(col.rgb,far*g,smoothstep(-.01,.06,q)*(1.-smoothstep(1.8,3.6,side)))/7.;} /* f.y ahead, f.w behind: below that stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
+    if(s>0.){vec2 q=vec2(fract(u.x-w.x),u.y-w.y)/w.zw;float rim=.022/w.z,k=w.z>.99?1.:smoothstep(0.,rim,q.x)*(1.-smoothstep(1.-rim,1.,q.x))*smoothstep(0.,.02,q.y)*(1.-smoothstep(.98,1.,q.y));if(k>0.)col.rgb=mix(col.rgb,texture2D(h,q).rgb,k*s*step(edge,e));}
     return col;}
   if(d.z<.25)return vec4(0.);
-  vec2 q=vec2(d.x/d.z/f.y,(d.y/d.z-f.w)/f.z);float k=(1.-smoothstep(.93,.995,abs(q.x)))*(1.-smoothstep(.93,.995,abs(q.y)));
+  vec2 q=vec2(d.x/d.z/f.y,(d.y/d.z-f.w)/f.z);float k=(1.-smoothstep(o,.995,abs(q.x)))*(1.-smoothstep(o,.995,abs(q.y)));
   return vec4(texture2D(t,vec2(q.x*.5+.5,.5-q.y*.5)).rgb,k);
 }
-uniform sampler2D tc;uniform vec4 fc,rc;uniform vec3 gc;uniform float third;
-vec4 both(vec3 X,float seenA){vec4 a=see(ta,ha,fa,ra,wa,pt.x,X),b=see(tb,hb,fb,rb,wb,pt.y,X);if(fa.x<.5&&fb.x<.5){/* near the one camera its own picture shows the hidden road well enough, unless a wall stands there */float wall=smoothstep(-1.5,-.6,X.y);a.a=mix(a.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-rb.xy))));b.a=mix(b.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-ra.xy))));}a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=mix(1.,1.-mixv,fa.x<.5?b.a:1.)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,vec4(rc.xyz,0.),wa,0.,X);float qa=ka+a.a*.3*hole,qb=kb+b.a*.3*hole;return vec4(mix((a.rgb*qa+b.rgb*qb)/max(qa+qb,1e-4),c.rgb*gc,hole*smoothstep(.02,.9,c.a)),1.);}
+uniform sampler2D tc;uniform vec4 fc;uniform mat3 mc;uniform vec3 gc,pc;uniform float third;
+vec4 both(vec3 X,float seenA){vec4 a=see(ta,ha,fa,wa,fine2.x,rim2.x,ma,pa,X),b=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,X);if(fa.x<.5&&fb.x<.5){/* near the one camera its own picture shows the hidden road well enough, unless a wall stands there */float wall=smoothstep(-1.5,-.6,X.y);a.a=mix(a.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pb.xz))));b.a=mix(b.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pa.xz))));}a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=(1.-mixv*b.a)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,wa,0.,.93,mc,pc,X);float qa=ka+a.a*.3*hole,qb=kb+b.a*.3*hole;return vec4(mix((a.rgb*qa+b.rgb*qb)/max(qa+qb,1e-4),c.rgb*gc,hole*smoothstep(.02,.9,c.a)),1.);}
   if(ka+kb<.05){ka+=a.a*.3;kb+=b.a*.3;}return vec4((a.rgb*ka+b.rgb*kb)/max(ka+kb,1e-4),ka+kb);}
 vec4 out4(vec3 col,vec2 v){vec2 q=v*vec2(.82,.9);return vec4(col*(1.-.13*dot(q,q))*fade,1.);}
 `;
 const VS1='attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0.,1.);}';
-const FS1=SEE+`varying vec2 v;uniform float high;
+const FS1=SEE+`varying vec2 v;uniform float high;uniform vec2 wide;
 /* a windscreen photograph ends somewhere: above and below it its own edge goes on, softly */
-vec3 beyond(sampler2D t,vec4 f,vec4 r,float p,vec3 X){vec3 d=own(r,p,X);float z=max(d.z,.05);vec2 q=vec2(d.x/z/f.y,(d.y/z-f.w)/f.z),e=clamp(q,vec2(-.96),vec2(.96));float o=length(q-e);vec3 g=vec3(0.);float n=0.;
+vec3 beyond(sampler2D t,vec4 f,mat3 M,vec3 P,vec3 X){vec3 d=M*(X-P);float z=max(d.z,.05);vec2 q=vec2(d.x/z/f.y,(d.y/z-f.w)/f.z),e=clamp(q,vec2(-.96),vec2(.96));float o=length(q-e);vec3 g=vec3(0.);float n=0.;
   for(int i=-4;i<5;i++){float k=float(i),w=1.-abs(k)*.16;vec2 s=clamp(e+vec2(k*(.01+.05*o),-sign(q.y)*(abs(k)*.008+.2*(1.-exp(-o*4.)))),vec2(-.97),vec2(.97));g+=texture2D(t,s*vec2(.5,-.5)+.5).rgb*w;n+=w;}return g/n;}
 void main(){
   vec3 d=normalize(cam*vec3(v*fov,1.));
-  float u=clamp((d.y-.2)/.35,0.,1.),s=abs(d.x)/13.*(1.-u),f=(1.-u*.8)/90.,g=d.y<-.001?-d.y/high:0.;vec3 X=d/max(g,sqrt(s*s+f*f)); /* the same as modelInverse in depth.mjs */
-  vec4 c=both(X,1.);if(fa.x>.5){float hole=1.-smoothstep(0.,.35,c.a);if(hole>0.)c.rgb=mix(c.rgb,beyond(ta,fa,ra,pt.x,X),hole);}
+  float u=clamp((d.y-.2)/.35,0.,1.),s=abs(d.x)/wide.x*(1.-u),f=(1.-u*.8)/wide.y,g=d.y<-.001?-d.y/high:0.;vec3 X=d/max(g,sqrt(s*s+f*f)); /* the same as modelInverse in shape.mjs */
+  vec4 c=both(X,1.);if(fa.x>.5){float hole=1.-smoothstep(0.,.35,c.a);if(hole>0.)c.rgb=mix(c.rgb,beyond(ta,fa,ma,pa,X),hole);}
   gl_FragColor=out4(c.rgb,v);
 }`;
-const VS2=SEE+`attribute vec3 d;attribute vec3 w;uniform float deep;varying vec3 X;varying float air;
-void main(){air=w.z;vec3 q=d/mix(w.y,w.x,deep);float c=cos(pt.x),s=sin(pt.x);q=vec3(q.x,c*q.y+s*q.z,-s*q.y+c*q.z);c=cos(ra.z);s=sin(ra.z);X=vec3(c*q.x-s*q.z,q.y,s*q.x+c*q.z)+vec3(ra.x,up,ra.y);
-  vec3 e=X*cam;gl_Position=vec4(e.x/fov.x,e.y/fov.y,e.z*1.0006-.6002,e.z);}`;
+const VS2=SEE+`attribute vec3 d;attribute vec2 w;varying vec3 X;varying float air;
+void main(){air=w.y;X=(d/w.x)*ma+pa;vec3 e=X*cam;gl_Position=vec4(e.x/fov.x,e.y/fov.y,e.z*1.0006-.6002,e.z);}`;
 const FS2='#extension GL_OES_standard_derivatives : enable\n'+SEE+`varying vec3 X;varying float air;void main(){
   /* between something near and what lies behind it the first picture shows nothing: there the second one is used at once */
-  vec3 n=normalize(cross(dFdx(X),dFdy(X))+1e-9),a=normalize(X-vec3(ra.x,up,ra.y)),o=normalize(X);
+  vec3 n=normalize(cross(dFdx(X),dFdy(X))+1e-9),a=normalize(X-pa),o=normalize(X);
   /* a surface that the first picture saw much smaller than we see it now would smear: the second picture has it better */
   vec3 ax=dFdx(a),ay=dFdy(a),ox=dFdx(o),oy=dFdy(o);float E=dot(ax,ax),F=dot(ax,ay),G=dot(ay,ay),low=.5*(E+G-sqrt((E-G)*(E-G)+4.*F*F)),here=sqrt(max(dot(ox,ox)*dot(oy,oy)-dot(ox,oy)*dot(ox,oy),0.));
   float fine=smoothstep(.24,.42,sqrt(max(low,0.)/max(here,1e-12)));
   float open=smoothstep(.6,.95,air);fine=max(fine,open); /* the empty sky may be stretched as one likes: nobody sees it */
   vec4 c=both(X,mix(1.,fine,early));
   /* a skin between something near and what lies far behind it is not a surface: there one sees the distance, as the second picture shows it */
-  float skin=(1.-smoothstep(.008,.03,abs(dot(n,a))))*early*(1.-open);if(skin>0.){vec4 b=see(tb,hb,fb,rb,wb,pt.y,o*150.);c.rgb=mix(c.rgb,b.rgb*gb,skin*smoothstep(.1,.5,b.a));}
+  float skin=(1.-smoothstep(.008,.03,abs(dot(n,a))))*early*(1.-open);if(skin>0.){vec4 b=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,o*150.);c.rgb=mix(c.rgb,b.rgb*gb,skin*smoothstep(.1,.5,b.a));}
   vec3 e=X*cam;vec2 v=e.xy/fov/max(e.z,.01);if(c.a<.02||fa.x>.5&&c.a<.3)discard;gl_FragColor=out4(c.rgb,v);}`;
-const ONE=[1,1,1];
-const smooth=(x,a,b)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
-const NAMES=['ta','tb','ha','hb','fa','fb','ra','rb','wa','wb','pt','mixv','fade','up','fov','cam','high','deep','early','ga','gb','tc','fc','rc','gc','third','apart'];
+const ONE=[1,1,1],NOX=[0,0,1,1];
+const NAMES=['ta','tb','ha','hb','fa','fb','wa','wb','pa','pb','ma','mb','fine2','rim2','mixv','fade','fov','cam','high','wide','early','ga','gb','tc','fc','mc','pc','gc','third','apart','rough'];
+/* small matrix sums without new arrays: rows first */
+const turnTo=(o,yaw,pitch,roll)=>{const c=Math.cos(yaw),s=Math.sin(yaw),q=Math.cos(pitch),p=Math.sin(pitch),r=Math.cos(roll),t=Math.sin(roll),a=-p*s,b=-p*c;o[0]=c*r-a*t;o[1]=-q*t;o[2]=-s*r-b*t;o[3]=c*t+a*r;o[4]=q*r;o[5]=-s*t+b*r;o[6]=q*s;o[7]=p;o[8]=q*c;return o};
+const mul=(o,A,B)=>{for(let i=0;i<9;i+=3)for(let j=0;j<3;j++)o[i+j]=A[i]*B[j]+A[i+1]*B[j+3]+A[i+2]*B[j+6];return o},mulT=(o,A,B)=>{for(let i=0;i<3;i++)for(let j=0;j<3;j++)o[i*3+j]=A[i]*B[j]+A[i+3]*B[j+3]+A[i+6]*B[j+6];return o}; /* mulT: the first one turned back */
+const flip=(o,A)=>{o[0]=A[0];o[1]=A[3];o[2]=A[6];o[3]=A[1];o[4]=A[4];o[5]=A[7];o[6]=A[2];o[7]=A[5];o[8]=A[8];return o};
+const back3=(o,M,x,y,z)=>{o[0]=M[0]*x+M[3]*y+M[6]*z;o[1]=M[1]*x+M[4]*y+M[7]*z;o[2]=M[2]*x+M[5]*y+M[8]*z;return o};
+const F9=()=>new Float32Array(9),F3=()=>new Float32Array(3);
 export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahead,drop=0,data='auto'}={}){
-  const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false});if(!gl)return null;
+  const wish={alpha:false,antialias:false,depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false},gl2=canvas.getContext('webgl2',wish),gl=gl2||canvas.getContext('webgl',wish);if(!gl)return null;
+  /* the shaders are written for the old WebGL; the new one (whose textures get their room at once, without a halt) wants a few words changed */
+  const words=(k,s)=>!gl2?s:'#version 300 es\n'+s.replace(/^#extension.*\n/,'').replace(/\battribute\b/g,'in').replace(/\bvarying\b/g,k===gl.VERTEX_SHADER?'out':'in').replace(/\btexture2D\b/g,'texture').replace(/^precision highp float;/,k===gl.VERTEX_SHADER?'precision highp float;':'precision highp float;out vec4 shownColour;').replace(/\bgl_FragColor\b/g,'shownColour');
   const max=gl.getParameter(gl.MAX_TEXTURE_SIZE),phone=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<800;
-  gl.getExtension('OES_standard_derivatives');const build=(vs,fs)=>{const p=gl.createProgram();for(const [k,s] of [[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(k);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
-    gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);const u=Object.fromEntries(NAMES.map(n=>[n,gl.getUniformLocation(p,n)]));['ta','tb','ha','hb','tc'].forEach((n,i)=>gl.uniform1i(u[n],i));return {p,u}};
-  const flatP=build(VS1,FS1),deepP=build(VS2,FS2),aP=gl.getAttribLocation(flatP.p,'p'),aD=gl.getAttribLocation(deepP.p,'d'),aW=gl.getAttribLocation(deepP.p,'w');
+  gl.getExtension('OES_standard_derivatives');const beside=gl.getExtension('KHR_parallel_shader_compile');
+  const build=(vs,fs)=>{const p=gl.createProgram(),hs=[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]].map(([k,s])=>{const h=gl.createShader(k);gl.shaderSource(h,words(k,s));gl.compileShader(h);gl.attachShader(p,h);return h});gl.linkProgram(p);return {p,hs,u:null}};
+  const flatP=build(VS1,FS1),deepP=build(VS2,FS2);let aP=-1,aD=-1,aW=-1,built=0;
+  /* the graphics card gets both programs ready beside the page, and each has drawn one point before it is needed: so neither holds up the ride. true = ready */
+  function programs(){if(built===3)return true;try{const g=[flatP,deepP][built];
+      if(g){if(beside&&!gl.getProgramParameter(g.p,beside.COMPLETION_STATUS_KHR))return false;if(!gl.getProgramParameter(g.p,gl.LINK_STATUS))throw Error(g.hs.map(h=>gl.getShaderInfoLog(h)).join(' ')+gl.getProgramInfoLog(g.p));
+        gl.useProgram(g.p);g.u=Object.fromEntries(NAMES.map(n=>[n,gl.getUniformLocation(g.p,n)]));['ta','tb','ha','hb','tc'].forEach((n,i)=>{gl.uniform1i(g.u[n],i);gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,blank)});gl.viewport(0,0,1,1);
+        if(built){aD=gl.getAttribLocation(g.p,'d');aW=gl.getAttribLocation(g.p,'w');gl.disableVertexAttribArray(aP);gl.bindBuffer(gl.ARRAY_BUFFER,dirs);gl.enableVertexAttribArray(aD);gl.vertexAttribPointer(aD,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,invs);gl.enableVertexAttribArray(aW);gl.vertexAttribPointer(aW,2,gl.FLOAT,false,0,0);gl.enable(gl.DEPTH_TEST);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,tris);gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0)}
+        else{aP=gl.getAttribLocation(g.p,'p');gl.bindBuffer(gl.ARRAY_BUFFER,tri);gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3)}
+        gl.viewport(0,0,W||1,H||1)}
+      built++}catch(e){console.warn('street photographs',e);lost=true}return built===3}
   const buffer=(kind,data,use)=>{const b=gl.createBuffer();gl.bindBuffer(kind,b);gl.bufferData(kind,data,use);return b};
-  const tri=buffer(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW),dirs=buffer(gl.ARRAY_BUFFER,new Float32Array(GW*GH*3),gl.DYNAMIC_DRAW),invs=buffer(gl.ARRAY_BUFFER,new Float32Array(GW*GH*3),gl.DYNAMIC_DRAW);
+  const tri=buffer(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW),dirs=buffer(gl.ARRAY_BUFFER,new Float32Array(GW*GH*3),gl.DYNAMIC_DRAW),invs=buffer(gl.ARRAY_BUFFER,new Float32Array(GW*GH*2),gl.DYNAMIC_DRAW),sheet=new Float32Array(GW*GH*2);
   const idx=new Uint16Array((GW-1)*(GH-1)*6);{let i=0;for(let r=0;r<GH-1;r++)for(let c=0;c<GW-1;c++){const a=r*GW+c,b=a+GW;idx.set([a,b,a+1,a+1,b,b+1],i);i+=6}}const tris=buffer(gl.ELEMENT_ARRAY_BUFFER,idx,gl.STATIC_DRAW);
-  const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array([20,30,30]));
-  const store=new Map(),shapes=new Map(),mounts=new Map();let dead=false,lost=false,W=0,H=0,shown=null,held=null,fade=0,tempo=0,tick=0,cost=[],laid=null,laidDirs='';
+  const edges=()=>{for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v)};
+  const blank=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,blank);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,1,1,0,gl.RGB,gl.UNSIGNED_BYTE,new Uint8Array([20,30,30]));edges();
+  const shapes=new Map(),mounts=new Map();let dead=false,lost=false,W=0,H=0,shown=null,fade=0,laid=null,laidDirs='';
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});
-  const stats={loaded:0,failed:0,kb:0,hdKb:0,ms:0,hd:0,shapes:0,solveMs:0,late:0,bad:0,quality:[]};
+  const stats={loaded:0,failed:0,kb:0,hdKb:0,hd:0,shapes:0,solveMs:0,late:0,bad:0,skipped:0,rate:0,quality:[],trust:[],back:[],ready:0};
 
-  /* ---- the shape of the roadside, worked out beside the picture ---- */
-  let worker=null;try{worker=new Worker(new URL('./depth.mjs',import.meta.url),{type:'module'});worker.onmessage=e=>solved(e.data);worker.onerror=()=>{worker?.terminate();worker=null}}catch{}
-  const pad=Object.assign(document.createElement('canvas'),{width:512,height:256}),pen=pad.getContext('2d',{willReadFrequently:true}),slip=document.createElement('canvas');
-  function grey(e,img){const w=e.o.pano?512:256,h=Math.round(w*img.height/img.width);pen.imageSmoothingQuality='medium';const spin=e.o.pano?(e.o.spin||0)/360:0,dx=-Math.round(spin*w);for(const k of spin?[0,spin>0?w:-w]:[0])pen.drawImage(img,dx+k,0,w,h);const a=pen.getImageData(0,0,w,h).data,L=new Uint8Array(w*h);for(let i=0;i<L.length;i++)L[i]=(a[i*4]*77+a[i*4+1]*150+a[i*4+2]*29)>>8;
-    /* the sky: from the top of the picture down, as long as it is blue, or bright */
-    const S=new Uint8Array(w*h),end=Math.round(h*(e.o.pano?.56:.8));for(let x=0;x<w;x++){let gap=0;for(let y=0;y<end;y++){const i=y*w+x,r=a[i*4],g=a[i*4+1],b=a[i*4+2],l=L[i];if((b>r+3&&b>g-7&&l>62&&(b>r+14||l>125))||(l>212&&b>r-12)){S[i]=1;gap=0}else if(++gap>2||y<2)break}}
-    {let r=0,g=0,b=0,n=0;const y1=Math.round(h*(e.o.pano?.60:.85));for(let y=Math.round(h*(e.o.pano?.3:.05));y<y1;y+=2)for(let x=0;x<w;x+=2){const i=(y*w+x)*4;r+=a[i];g+=a[i+1];b+=a[i+2];n++}e.mean=[r/n+4,g/n+4,b/n+4]}
-    const pic={id:e.o.id,w,h,pano:e.o.pano,L,S};
-    if(e.o.pano){/* the road ahead, sharper: 100 degrees across, from just below the horizon to the car */const W=img.width,H=img.height,sw=Math.round(W*100/360),sh=Math.round(H*21/180),x0=Math.round((W-sw)/2),y0=Math.round(H*(.5+2/180));slip.width=sw;slip.height=sh;const c=slip.getContext('2d',{willReadFrequently:true});const off=Math.round(spin*W);for(const k of [-W,0,W]){const a=Math.max(0,x0+off+k),z=Math.min(W,x0+off+k+sw);if(z>a)c.drawImage(img,a,y0,z-a,sh,a-(x0+off+k),0,z-a,sh)}const b=c.getImageData(0,0,sw,sh).data,G=new Uint8Array(sw*sh);for(let i=0;i<G.length;i++)G[i]=(b[i*4]*77+b[i*4+1]*150+b[i*4+2]*29)>>8;pic.R={L:G,w:sw,h:sh,x0,y0,W,H}}
-    worker?worker.postMessage({pic},[L.buffer,S.buffer].concat(pic.R?[pic.R.L.buffer]:[])):add(pic);e.ratio=img.width/img.height}
-  const mount=o=>o.pano?{h:0,yaw0:0}:mounts.get(o.seq)||{h:.09,yaw0:0};
+  /* ---- the workers: one fetches and unpacks, one works out the shape; the pictures go from the one to the other without passing here ---- */
+  let depth=null,fetcher=null,asks=null;
+  try{depth=new Worker(new URL('./depth.mjs',import.meta.url),{type:'module'});depth.onmessage=e=>solved(e.data);depth.onerror=()=>{depth?.terminate();depth=null;for(const s of shapes.values())s.busy=false}}catch{}
+  const here=()=>{const hear=createPictures(m=>{if(m.pic)depth?.postMessage(m,[m.pic.L.buffer,m.pic.S.buffer]);else got(m)},(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}));fetcher=null;asks=hear;hear({most:phone?4:6});for(const e of links)if(!e.ready)request(e);order()};
+  const links=[];let before=null; /* the chain: links[0] is the picture one is leaving, links[1] the next. before = the one before that */
+  if(typeof OffscreenCanvas!=='undefined')try{fetcher=new Worker(new URL('./pictures.mjs',import.meta.url),{type:'module'});fetcher.onmessage=e=>got(e.data);fetcher.onerror=()=>{if(fetcher){fetcher.terminate();if(!dead)here()}};asks=m=>fetcher.postMessage(m);asks({most:phone?4:6});if(depth){const c=new MessageChannel();fetcher.postMessage({port:c.port1},[c.port1]);depth.postMessage({port:c.port2},[c.port2])}}catch{fetcher=null}
+  if(!fetcher)here();
+
+  const mount=o=>o.pano?ZERO:mounts.get(o.seq)||START,ZERO={h:0,yaw0:0},START={h:.09,yaw0:0};
   const HALF=.6; /* half width of a phone camera, as a tangent: about 62 degrees across */
   const lens=e=>({pano:e.o.pano,tw:HALF,th:HALF/(e.ratio||1.6),h:mount(e.o).h});
   function solved(r){const s=shapes.get(r.key);if(!s)return;s.busy=false;if(r.bad){s.bad=true;stats.bad++;return}
-    s.W=r.W;s.sky=r.sky;s.yaw=r.yaw;s.pitch=r.pitch;s.drift=r.drift;s.side=r.side;s.shape=r.shape;s.quality=r.quality;s.rail=r.rail;s.slope=r.slope;(stats.rail??=[]).push([+r.rail.toFixed(2),+r.yaw.toFixed(3),+r.drift.toFixed(3),+r.pitch.toFixed(3),+r.slope.toFixed(3)]);if(stats.rail.length>40)stats.rail.shift();s.late=laid===s;if(s.late)stats.late++;stats.shapes++;stats.solveMs+=r.ms||0;s.trust=clamp((17-r.quality)/4,0,1);stats.quality.push(+r.quality.toFixed(1));if(stats.quality.length>40)stats.quality.shift();
-    if(!s.pano&&r.mounted){const m=mounts.get(s.seq)||mounts.set(s.seq,{h:r.shape.h,yaw0:r.shape.yaw0,to:null}).get(s.seq);m.to=r.shape;m.n=r.mounted;m.spots=r.spots;m.miss=r.miss}}
-  function shapeOf(A,B){
-    if(A===B||!A?.ready||!B?.ready)return null;const gap=B.o.m-A.o.m;if(gap<2||gap>44)return null;
-    const key=A.o.id+'|'+B.o.id;let s=shapes.get(key);if(s)return s;
-    s={key,busy:true,deep:0,pano:A.o.pano,seq:A.o.seq,yaw:0,pitch:0};shapes.set(key,s);while(shapes.size>30)shapes.delete(shapes.keys().next().value);
-    const w=way(A.o,B.o),job={key,a:A.o.id,b:B.o.id,seq:A.o.seq,shape:lens(A),bx:w.x,bz:w.z,yaw:w.turn,high:A.o.pano?2.3:1.45};
-    if(worker)worker.postMessage(job);else setTimeout(()=>{if(!dead)try{solved(solve(job))}catch(x){solved({key,bad:String(x)})}},0);return s}
+    s.W=r.W;s.sky=r.sky;s.R=r.R;s.T=r.T;s.turn=r.turn;s.psi=s.way.turn+r.turn[0];s.shape=r.shape;s.back=r.back;s.trust=r.trust;s.L=Math.hypot(r.T[0],r.T[1],r.T[2]);
+    stats.shapes++;stats.solveMs+=r.ms||0;work+=((r.ms||0)/1000-work)*.2;for(const [k,v] of [['quality',r.quality],['trust',r.trust],['back',r.back]]){stats[k].push(+v.toFixed(2));if(stats[k].length>40)stats[k].shift()}
+    if(!s.pano&&r.mounted>2){const m=mounts.get(s.seq)||mounts.set(s.seq,{h:r.shape.h,yaw0:r.shape.yaw0,to:null}).get(s.seq);m.to=r.to}}
+  let work=.25; /* seconds for one shape */
+  const calmly=(A,B)=>A.o.seq!==B.o.seq||B.m-A.m>38||street.quiet(A.o)||hairpin(A,B); /* two photographers, a series whose directions are not known well, or places so far apart that the pictures cannot explain each other: one picture passes into the other */
+  /* a windscreen photograph shows about 60 degrees. In a hairpin the next one looks where this one shows nothing: each is then driven into straight ahead, and they change places in the middle of the bend */
+  const hairpin=(A,B)=>!A.o.pano&&!B.o.pano&&Math.abs(delta(axis(B.o)-axis(A.o)))>32;
+  function shapeOf(A,B){const key=A.o.id+'|'+B.o.id,s=shapes.get(key);if(s||!depth||calmly(A,B)||!A.ratio||!B.ratio)return s||null;const gap=B.m-A.m;if(gap<2||gap>FAR+6)return null;
+    const w=way(A.o,B.o),n={key,busy:true,at:performance.now(),pano:A.o.pano,seq:A.o.seq,way:w};shapes.set(key,n);while(shapes.size>30)shapes.delete(shapes.keys().next().value);
+    depth.postMessage({key,a:A.o.id,b:B.o.id,seq:A.o.seq,shape:lens(A),bx:w.x,bz:w.z,yaw:w.turn,high:A.o.pano?2.3:1.45,at:A.m});return n}
+  /* is all that is needed for the way from A to B there? */
+  const settled=(A,B)=>{if(!A.tex||!B.tex)return false;if(!depth||calmly(A,B))return true;const s=shapes.get(A.o.id+'|'+B.o.id);return s?!s.busy||performance.now()-s.at>6000:!A.ready||!B.ready?B.m-lastM<pace*1.6:B.m-A.m>FAR+6};
 
   /* ---- pictures ---- */
-  function texture(img){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);edges();gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);return t}
-  const edges=()=>{for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v)};
-  /* never more than six requests at a time (four on a phone); the picture that is needed next comes first */
-  const most=phone?4:6,wait=[],flow={kb:0,n:0,ms:0};let open=0;
-  const pull=async(url,ctrl,rank=0)=>{if(open>=most)await new Promise(ok=>wait.push({ok,rank}));else open++;
-    try{if(ctrl.signal.aborted)throw Error('stopped');const t=performance.now(),q=await pull1(url,ctrl);flow.n++;flow.ms+=performance.now()-t;if(flow.n>24){flow.n/=2;flow.ms/=2}return q}
-    finally{let k=0;for(let i=1;i<wait.length;i++)if(wait[i].rank<wait[k].rank)k=i;const w=wait.splice(k,1)[0];if(w)w.ok();else open--}};
-  const pull1=async(url,ctrl)=>{const r=await fetch(url,{signal:ctrl.signal,credentials:'omit',mode:'cors',referrerPolicy:'strict-origin-when-cross-origin'});if(!r.ok)throw Error('picture '+r.status);const b=await r.blob();stats.kb+=b.size/1024;return {blob:b,img:await createImageBitmap(b)}};
-  const line=[];let running=0;
-  function pump(){while(running<(phone?4:6)&&line.length){line.sort((a,b)=>a.rank()-b.rank());const j=line.shift();if(j.e.gone)continue;running++;j.run().finally(()=>{running--;pump()})}}
-  function load(o,rank){
-    let e=store.get(o.id);if(e){e.used=++tick;e.rank=rank;return e}
-    e={o,used:++tick,rank,ready:false,gone:false,ctrl:new AbortController()};store.set(o.id,e);
-    line.push({e,rank:()=>e.rank,run:async()=>{const t0=performance.now();try{
-      const c=street.credit(o),cut=street.crop(o),got=await pull(street.picture(o),e.ctrl,e.rank),blob=got.blob;let img=got.img;if(cut){const z=await createImageBitmap(img,0,0,img.width,Math.round(img.height*(1-cut)));img.close();img=z}if(o.pano)e.blob=blob;e.credit=await c;if(e.gone||dead){img.close();return}
-      grey(e,img);e.tex=texture(img);img.close();e.ready=true;stats.loaded++;stats.ms+=performance.now()-t0;cost.push(performance.now()-t0);if(cost.length>8)cost.shift()
-    }catch(x){if(!e.gone){e.bad=true;stats.failed++}}}});pump();return e}
-  /* the sharp middle of a full-circle picture. The servers keep every picture also in 8 x 4 tiles; the two or four tiles in the direction of travel are laid over it:
-     one column when the road lies in the middle of it, two when it lies near the edge between two */
-  function sharpen(e,still){
-    const host=street.host(e.o);if(!host||!e.o.pano||!e.ready||max<2048||e.hdBusy==='busy')return;
-    const u=4+delta(e.want||0)/45,off=u-Math.floor(u)-.5,wide=still||Math.abs(off)>.22,first=wide?Math.floor(u-.5):Math.floor(u),cols=wide?2:1;if(e.hd&&e.hdCols>=cols||e.hdBusy==='tried')return;e.hdBusy='busy';
-    line.push({e,rank:()=>e.rank+(still?.5:1.6),run:async()=>{let ok=false;try{
-      const parts=await Promise.all(Array.from({length:cols},(_,i)=>i).flatMap(i=>[1,2].map(async y=>[i,y-1,await pull(`https://${host}/api/pictures/${e.o.id}/tiled/${((first+i)%8+8)%8}_${y}.jpg`,e.ctrl,e.rank+1.5).then(q=>{stats.hdKb+=q.blob.size/1024;return q.img})])));if(e.gone||dead)return;
-      const s=parts[0][2].width;if(parts.some(q=>q[2].width!==s||q[2].height!==s)||s*2>max)return;const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);edges();
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,s*cols,s*2,0,gl.RGB,gl.UNSIGNED_BYTE,null);for(const [i,y,b] of parts){gl.texSubImage2D(gl.TEXTURE_2D,0,i*s,y*s,gl.RGB,gl.UNSIGNED_BYTE,b);b.close()}
-      if(e.hd)gl.deleteTexture(e.hd);else e.hdIn=0;e.hd=t;e.hdCols=cols;e.hdBox=[(((first%8)+8)%8)/8,.25,cols/8,.5];stats.hd++;ok=true
-    }catch{}finally{e.hdBusy=ok?false:'tried'}}});pump()}
-  function drop1(m){const keep=phone?9:16;for(const e of store.values())if(e.hd&&(e.o.m<m-30||e.o.m>m+160)&&e!==shown&&e!==held){gl.deleteTexture(e.hd);e.hd=null;e.hdBusy=false}
-    if(store.size<=keep)return;const L=[...store.values()].sort((a,b)=>a.used-b.used);
-    for(const e of L){if(store.size<=keep)break;if(e===shown||e===held||e.used>tick-10)continue;e.gone=true;e.ctrl.abort();if(e.tex)gl.deleteTexture(e.tex);if(e.hd)gl.deleteTexture(e.hd);store.delete(e.o.id)}}
+  const pool=[];
+  const texture=(w,h)=>{const k=pool.findIndex(p=>p.w===w&&p.h===h);if(k>=0)return pool.splice(k,1)[0];const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);edges();if(gl2)gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,w,h);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);return {t,w,h}};
+  const release=t=>{if(!t)return;if(pool.length>3)gl.deleteTexture(pool.shift().t);pool.push(t)};
+  const free=e=>{e.gone=true;release(e.tex);release(e.hd);release(e.coming?.to);e.coming?.strips.forEach(s=>s.close());e.tex=e.hd=e.coming=null;e.back?.close();e.back=null;e.view?.close();e.view=null};
+  const byId=id=>{for(const e of links)if(e.o.id===id)return e;return before?.o.id===id?before:null};
+  function request(e){const o=e.o,small=!e.tex&&o.by==='Panoramax'&&e.hurry?street.picture(o).replace(/sd\.jpg$/,'thumb.jpg'):null;asks({ask:{id:o.id,url:street.picture(o),small,crop:street.crop(o),pano:o.pano,spin:o.spin||0,rank:links.indexOf(e),deep:!!depth&&!street.quiet(o)}})}
+  const order=()=>asks({ranks:links.map((e,i)=>[e.o.id,i])});
+  function got(m){if(dead)return;if(m.kb!=null){stats.kb+=m.kb;return}if(m.flow){stats.rate=m.flow;return}const e=byId(m.id);
+    if(m.bad){if(e&&!e.gone){e.bad=true;stats.failed++;leave(e)}return}
+    if(m.noTiles){if(e)e.hdBusy='tried';return}
+    if(m.tiles){if(!e||e.small||e.hd||m.side*2>max){m.tiles.forEach(t=>t.close());if(e)e.hdBusy='tried';return}e.coming={part:'tiles',strips:m.tiles,at:0,w:m.side*m.cols,h:m.side*2,side:m.side};return}
+    if(!e||e.gone||e.ready){m.strips.forEach(s=>s.close());m.back?.close();m.view?.close();return}
+    if(e.coming){e.coming.strips.forEach(s=>s.close());release(e.coming.to);e.coming=null}
+    e.ratio=m.ratio;if(m.mean)e.mean=m.mean;if(m.back)e.back=m.back;if(m.view)e.view=m.view;e.coming={part:m.part,strips:m.strips,at:0,w:m.w,h:m.h,high:m.high};
+    if(m.part==='full'){const i=links.indexOf(e);if(i>0)shapeOf(links[i-1],e);if(i>=0&&links[i+1])shapeOf(e,links[i+1])}}
+  /* one strip of one picture for each frame, the picture needed next first */
+  function upload(n){for(;n>0;n--){let e=null;for(const x of links)if(x.coming){e=x;break}if(!e)return;const c=e.coming;if(!c.to){c.to=texture(c.w,c.h);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false)}const s=c.strips[c.at];
+      gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,c.to.t);gl.texSubImage2D(gl.TEXTURE_2D,0,c.side?(c.at>>1)*c.side:0,c.side?(c.at&1)*c.side:c.at*c.high,gl.RGBA,gl.UNSIGNED_BYTE,s);s.close();
+      if(++c.at<c.strips.length)continue;e.coming=null;
+      if(c.part==='tiles'){e.hd=c.to;e.hdIn=0;e.hdBusy=false;stats.hd++}
+      else if(c.part==='small'){e.tex=c.to;e.small=true}
+      else{e.ready=true;stats.loaded++;if(e.small&&pair&&(pair.A===e||pair.B===e)){e.hd=c.to;e.hdBox=NOX;e.hdIn=0}else{release(e.tex);e.tex=c.to;e.small=false}}}}
   /* from the camera of one picture to that of another, in the frame of the first: metres to the right and ahead, and how much farther to the right the second looks.
      The surveying cars of IGN know their place to a few centimetres. A phone does not: there the metres along the road and its bearing are better */
   const axis=o=>o.pano&&o.heading!=null?o.heading+(o.spin||0):o.axis??=track.bearing(o.m,7);
   function way(a,b){const h=axis(a),turn=delta(axis(b)-h)*rad,k=111195;let x,z;
     if(a.pano){const X=delta(b.lon-a.lon)*k*Math.cos(a.lat*rad),Y=(b.lat-a.lat)*k,s=Math.sin(h*rad),c=Math.cos(h*rad);x=X*c-Y*s;z=X*s+Y*c;const l=Math.hypot(x,z),gap=Math.abs(b.m-a.m);if(l>.4*gap&&l<2.5*gap+3)return {x,z,turn}}
     const gap=b.m-a.m;return {x:Math.sin(turn/2)*gap,z:Math.cos(turn/2)*gap,turn}}
-  /* metres between two pictures. One picture has about 250 KB, so this decides how much is loaded for each kilometre: every 12 m = 21 MB, every 24 m = 10 MB.
-     Walls close to the road need the near ones: with 24 m between them they smear. So all are used at normal speed, fewer when the drive runs fast or the net is slow */
   const net=navigator.connection,thrifty=()=>data==='save'||(data==='auto'&&(!!net?.saveData||net?.type==='cellular'||/2g|3g/.test(net?.effectiveType||''))),HDMOST=data==='fine'?1e9:150*1024;
-  const every=speed=>speed>45?48:speed>25?30:speed>17?18:thrifty()?20:9;
   /* the sharp tiles cost another 200 to 800 KB for each picture: only where one sees the difference and where the net carries it easily */
-  const dense=()=>W>=1100||H>=1500;
-  const quick=speed=>{if(quality==='low'||thrifty()||data==='plain'||!dense())return false;const mean=flow.n?flow.ms/flow.n:0;return speed<18&&stats.hdKb<HDMOST&&flow.n>3&&mean<(data==='fine'?1600:Math.min(1100,12/Math.max(6,speed)*1000))};
-  function pair(m,speed){
-    const q=street.pair(m);if(!q||q.cross)return q;const gap=every(speed);if(!gap)return q;const I=q.run.items;
-    if(q.run.thin!==gap){q.run.thin=gap;const L=q.run.sparse=[];let last=-1e9;for(let i=0;i<I.length;i++)if(I[i].m-last>=gap){L.push(i);last=I[i].m}if(L.at(-1)!==I.length-1)L.push(I.length-1)}
-    const L=q.run.sparse;let a=0,b=L.length-1;while(b-a>1){const c=(a+b)>>1;if(I[L[c]].m<=m)a=c;else b=c}
-    return {run:q.run,i:L[a],idx:L,k:a,a:I[L[a]],b:I[L[b]],t:clamp((m-I[L[a]].m)/(I[L[b]].m-I[L[a]].m||1),0,1)}}
-  function prefetch(m,speed=0){
-    const q=pair(m,speed);if(!q)return;const I=q.run.items,ix=q.idx,k=q.cross?0:ix?q.k:q.i,n=ahead||(phone?5:7),after=street.after(q.run),
-      own=q.cross?1:ix?ix.length:I.length,at=n=>q.cross&&!n?q.a:n<own?(ix?I[ix[n]]:I[n]):after?.items[n-own];
-    const still=speed<.3,fine=quick(speed);let before=null,behind=0;
-    for(let i=0;i<n;i++){const o=at(k+i);if(!o)break;const e=load(o,i);if(e.ready&&e.want==null)e.want=delta(track.bearing(o.m,14)-(o.heading??0));
-      if(!e.ready)behind++;if(e.ready&&o.pano&&(still?i<1&&!thrifty():fine&&!behind&&i>0&&i<4))sharpen(e,still);
-      if(before&&i<5)shapeOf(before,e);before=e}
-    drop1(m)}
+  const quick=()=>quality!=='low'&&data!=='plain'&&!thrifty()&&(W>=1100||H>=1500)&&scale>.9&&pace<18&&stats.hdKb<HDMOST&&stats.rate>(data==='fine'?500:1800);
+  function sharpen(e,still){const host=street.host(e.o);if(!host||!e.o.pano||!e.ready||e.small||e.hd||e.coming||e.hdBusy||max<2048)return;
+    const u=4+delta(delta(track.bearing(e.m,14)-(e.o.heading??0)))/45,off=u-Math.floor(u)-.5,wide=still||Math.abs(off)>.22,first=wide?Math.floor(u-.5):Math.floor(u),cols=wide?2:1,urls=[];e.hdBusy='busy';e.hdBox=[(((first%8)+8)%8)/8,.25,cols/8,.5];
+    for(let i=0;i<cols;i++)for(const y of [1,2])urls.push(`https://${host}/api/pictures/${e.o.id}/tiled/${((first+i)%8+8)%8}_${y}.jpg`);stats.hdKb+=urls.length*60;asks({tiles:{id:e.o.id,urls,cols}})}
 
-  function set(u,n,e,base,at){
-    const o=e.o,m=mount(o),L=lens(e);gl.activeTexture(gl.TEXTURE0+base);gl.bindTexture(gl.TEXTURE_2D,e.tex||blank);gl.activeTexture(gl.TEXTURE2+base);gl.bindTexture(gl.TEXTURE_2D,e.hd||blank);
-    gl.uniform4f(u['f'+n],o.pano?0:1,o.pano?street.hood(o):L.tw,o.pano?(o.spin||0)/360:L.th,o.pano?street.hood(o,true):L.h);gl.uniform3fv(u['g'+n],e.gain||ONE);gl.uniform4f(u['r'+n],at[0],at[1],at[2]-m.yaw0,e.hd?.5+Math.max(.001,e.hdIn)*.5:0);gl.uniform4fv(u['w'+n],e.hdBox||[0,0,1,1])}
-  const mat=(yaw,pitch,roll)=>{const c=Math.cos(yaw),s=Math.sin(yaw),q=Math.cos(pitch),p=Math.sin(pitch),r=Math.cos(roll),t=Math.sin(roll);
+  /* ---- the chain ---- */
+  let rows=[],rowsOf=-1,row=null; /* the series that follow each other without a gap, as one list each */
+  function lists(){if(rowsOf===street.version)return;rowsOf=street.version;rows=[];let l=null;for(const r of street.runs){if(l&&r.from-l.to<FAR&&r.from>=l.to){l.items=l.items.concat(r.items);l.to=r.to}else rows.push(l={items:r.items,from:r.from,to:r.to})}
+    if(!links.length)return;row=null;const m=links[0].m,q=rows.find(r=>r.from<=m+1&&r.to>=m-1);if(!q){clear();return}row=q;for(let i=0;i<links.length;i++){const k=q.items.findIndex(o=>o.id===links[i].o.id);if(k<0||i&&k<=links[i-1].i){trim(i);break}links[i].i=k}if(!links.length)clear()}
+  const trim=i=>{while(links.length>i)free(links.pop())};
+  function clear(){trim(0);if(before)free(before);before=null;row=null;pair=null;shown=null;order()} /* what is still on its way is given up */
+  const make=(o,i)=>({o,i,m:o.m,tex:null,ready:false,gone:false,hurry:false,gain:null});
+  const skip=o=>bad.has(o.id),bad=new Set();
+  /* is there a picture from before m, although the chain begins after it? (someone has jumped back) */
+  const earlier=m=>{if(!row)return false;for(let k=links[0].i-1;k>=0&&row.items[k].m>m-FAR;k--)if(row.items[k].m<=m)return !skip(row.items[k]);return false};
+  /* a picture that does not come or comes too late leaves the chain; its neighbours close the gap. The pair one is driving in is never touched */
+  function leave(e){bad.add(e.o.id);const i=links.indexOf(e);if(i<0||pair&&(pair.A===e||pair.B===e))return;stats.skipped++;links.splice(i,1);free(e);if(i>0&&links[i]){if(links[i].m-links[i-1].m>FAR+6)trim(i);else shapeOf(links[i-1],links[i])}order()}
+  let leapt=-1e9,pace=0,lastM=-1,lastT=0,begun=0,most=ahead||(phone?8:11),wide=9;
+  function extend(m){
+    if(performance.now()-leapt<160)return; /* a finger that is still pulling along the line: ask for nothing until it rests */
+    lists();let changed=false;
+    const near=Math.max(60,pace*8);if(links.length&&(m<links[0].m-near-30||m>links.at(-1).m+30||m<Math.min(links[0].m,begun)-2&&links[0].i>0&&earlier(m))){clear();leads.reset();changed=true}
+    if(!row){row=rows.find(r=>m<=r.to&&m>=r.from-near);if(!row)return}
+    if(!links.length){const I=row.items;let k=0;while(k<I.length-1&&I[k+1].m<=m)k++;/* one is driving already and has no picture yet: begin where one will be when the first ones have come */const lag=leads.on||pace<1?0:pace*clamp(.8+3*(I[k].pano?260:130)/(stats.rate||500),1,4.5);while(k<I.length-1&&(I[k].m<m+lag&&lag>0||skip(I[k])))k++;if(I[k].m<m-FAR)return;const e=make(I[k],k);e.hurry=true;links.push(e);begun=m;request(e);changed=true}
+    while(links.length>1&&links[1].m<=m){if(before)free(before);before=links.shift();begun=links[0].m;changed=true}
+    /* how far apart: decided at the far end only, so nothing changes where one is */
+    const goal=spacing({speed:pace,rate:stats.rate||500,size:links[0].o.pano?260:130,work:work,thrifty:thrifty()});wide+=clamp(goal-wide,-.5,2);
+    const far=m+clamp(pace*9,110,1100);while(links.length<most&&links.at(-1).m<far){const l=links.at(-1),k=follow(row.items,l.i,wide,skip);if(k<0)break;const e=make(row.items[k],k);e.hurry=!leads.on&&links.length<3;links.push(e);request(e);changed=true}
+    if(thin(m))changed=true;if(changed)order()}
+  /* driving has become much faster than when the chain was chosen: every other picture far ahead goes */
+  let thinned=0;
+  function thin(m){if(links.length<most||links.at(-1).m-m>pace*2.6||performance.now()-thinned<400)return false;thinned=performance.now();let any=false;for(let i=3;i<links.length-1;i++){const a=links[i-1],b=links[i+1];if(b.m-a.m<=Math.min(FAR,Math.max(wide*1.25,18))){free(links[i]);links.splice(i,1);shapeOf(a,b);any=true}}return any}
+  /* metres of ready pictures ahead, how many, and whether the series simply ends there */
+  const fill={metres:0,links:0,end:false};
+  function measure(m){let k=0;const A=links[0];if(A?.tex){k=1;while(k<links.length&&settled(links[k-1],links[k]))k++}fill.links=k;fill.metres=k?Math.max(0,links[k-1].m-m):0;const l=links.at(-1);fill.end=!!l&&k===links.length&&!!row&&l.i>=row.items.length-1;stats.ready=fill.metres;return fill}
+  const leads=leader();
+  let stepped=0;
+  function step(m,speed){
+    const now=performance.now();if(dead||lost)return;if(!(W>2)&&(canvas.clientWidth||canvas.parentElement?.clientWidth))api.resize(); /* a new size takes 50 ms: before anything moves, never when the photographs appear */if(now-stepped<3&&m===lastM)return;const dt=lastT?Math.min(.25,(now-lastT)/1000):0;stepped=lastT=now;
+    if(speed!=null)pace=speed;else if(dt>0){const d=m-lastM;if(lastM>=0&&d>=0&&d<8+dt*90)pace+=(d/dt-pace)*Math.min(1,dt*3)}lastM=m;
+    extend(m);upload(fill.metres<pace*1.2&&!leads.on?2:1);measure(m);
+    const fine=quick(),still=pace<.3;for(let i=0;i<links.length&&i<4;i++){const e=links[i];if(!e.ready)break;if(still?i<1&&!thrifty()&&quality!=='low'&&data!=='plain':fine&&i>0)sharpen(e,still)}
+    const last=fill.end&&row.to>=track.length-40,off=!programs()||!links.length||m<links[0].m-(links[0].i||!links[0].o.pano?3:14);leads.step(dt,{ready:off?0:!links[0].i&&m<links[0].m?Math.max(fill.metres,fill.links>=3?30:0):fill.end&&!last?fill.metres-pace*.5:fill.metres,links:fill.links,speed:pace,end:last&&!off,eager:!off&&now-leapt>1100&&now-leapt<4000})}
+
+  /* ---- the frame ---- */
+  const mat=(o,yaw,pitch,roll)=>{const c=Math.cos(yaw),s=Math.sin(yaw),q=Math.cos(pitch),p=Math.sin(pitch),r=Math.cos(roll),t=Math.sin(roll);
     /* columns: where right, up and ahead of the picture point to. Clockwise roll: the head leans to the right */
-    const X=[c,0,-s],Y=[-s*p,q,-c*p],Z=[s*q,p,c*q];return [0,1,2].map(i=>X[i]*r-Y[i]*t).concat([0,1,2].map(i=>X[i]*t+Y[i]*r),Z)};
+    const X0=c,X2=-s,Y0=-s*p,Y1=q,Y2=-c*p;o[0]=X0*r-Y0*t;o[1]=-Y1*t;o[2]=X2*r-Y2*t;o[3]=X0*t+Y0*r;o[4]=Y1*r;o[5]=X2*t+Y2*r;o[6]=s*q;o[7]=p;o[8]=c*q;return o};
   /* the frame of the picture. A full circle takes exactly the driver's camera. A windscreen photograph shows only about 60 degrees: it is brought nearer
      until it fills the glass, with its horizon at the driver's horizon and the road straight ahead */
   const raised={pitch:0,near:1};
@@ -172,64 +207,91 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
     let fy=Math.tan(fov*rad/2),fx=fy*aspect;if(pano){raised.pitch=0;raised.near=1;if(step>0){const low=street.hood(A.o)-.02,reach=k=>Math.atan(fy*k*-floor),want=low-pitch,near=clamp(Math.tan(Math.max(.05,-want))/(fy*-floor),.8,1),up=clamp(low+reach(near)-pitch,0,.34);raised.near=1+(near-1)*step;raised.pitch=up*step}return {fx:fx*raised.near,fy:fy*raised.near,yaw,pitch:pitch+raised.pitch,roll}}
     const t=Math.tan(pitch),line=-t/fy,wide=room/(fx*(1+Math.min(.5,Math.abs(Math.tan(clamp(yaw,-.5,.5)))/fx*.5))),high=(L.h+L.th)*.96/Math.max(.05,(top-line)*fy),low=(L.th-L.h)*.96/Math.max(.05,(line-floor)*fy);
     let s=Math.min(1,wide);s=Math.max(Math.min(s,high,low),s*.68);return {fx:fx*s,fy:fy*s,yaw:go+Math.atan(Math.tan(clamp(yaw,-.6,.6))*s),pitch:Math.atan(t*s),roll}}
-
   /* where one photographer ends and another begins, the light would jump. Over 60 m before and after, both meet in the middle: brightness and white balance */
-  function light(A,B,dt){
-    for(const e of new Set([A,B])){let g=ONE;const r=street.run(e.o.m);if(r){const n=street.after(r),p=street.before(r);
-        for(const [x,y,d] of [[r.items.at(-1),n?.items[0],r.to-e.o.m],[r.items[0],p?.items.at(-1),e.o.m-r.from]]){if(!y||d>60)continue;const a=store.get(x.id)?.mean||edge.get(x.id),b=store.get(y.id)?.mean||edge.get(y.id);if(!a||!b)continue;edge.set(x.id,a);edge.set(y.id,b);if(edge.size>40)edge.delete(edge.keys().next().value);
-          const k=.5*(1-d/60);g=g.map((v,i)=>v*Math.pow(clamp(b[i]/a[i],.45,2.2),k))}}
-      if(!e.gain)e.gain=g.slice();else for(let i=0;i<3;i++)e.gain[i]+=(g[i]-e.gain[i])*Math.min(1,dt*3)}}
-  const edge=new Map();
-  /* the picture shown, as a whole circle, for the mirrors: made ready once for each picture, from what is loaded already */
-  let back=null,backFor='';
-  function lookBack(){const e=shown;if(!e||e.o.id===backFor)return;backFor=e.o.id;if(!e.blob){back=null;return}
-    createImageBitmap(e.blob).then(image=>{if(dead||backFor!==e.o.id){image.close();return}const was=back?.image;back={image,kind:'round',turn:delta(track.bearing(e.o.m,14)-(e.o.heading??0)),horizon:.5,id:e.o.id};if(was)setTimeout(()=>was.close(),1500)}).catch(()=>{})}
-  const api={canvas,stats,raised,behind(){lookBack();return back},mounts,get lost(){return lost},get credit(){return shown?.credit||null},get frame(){return shown?.o||null},flat(m){const r=street.run(m);return !!r&&!r.pano},
-    resize(){const d=Math.min(devicePixelRatio||1,phone?1.7:2),w=Math.max(2,Math.round(canvas.clientWidth*d)),h=Math.max(2,Math.round(canvas.clientHeight*d)),k=Math.min(1,Math.sqrt((phone?1.5e6:2.6e6)/(w*h)));W=Math.round(w*k);H=Math.round(h*k);canvas.width=W;canvas.height=H;gl.viewport(0,0,W,H)},
-    prefetch,
+  const edge=new Map(),meanOf=o=>{const e=byId(o.id);if(e?.mean){edge.set(o.id,e.mean);if(edge.size>40)edge.delete(edge.keys().next().value);return e.mean}return edge.get(o.id)||null};
+  function light(e,dt){let g=ONE;const r=street.run(e.m);if(r){const n=street.after(r),p=street.before(r);
+      if(n&&r.to-e.m<60||p&&e.m-r.from<60)for(const [x,y,d] of [[r.items.at(-1),n?.items[0],r.to-e.m],[r.items[0],p?.items.at(-1),e.m-r.from]]){if(!y||d>60)continue;const a=meanOf(x),b=meanOf(y);if(!a||!b)continue;const k=.5*(1-d/60);g=g.map((v,i)=>v*Math.pow(clamp(b[i]/a[i],.45,2.2),k))}}
+    if(!e.gain)e.gain=[g[0],g[1],g[2]];else for(let i=0;i<3;i++)e.gain[i]+=(g[i]-e.gain[i])*Math.min(1,dt*3)}
+
+  /* what stays the same while one drives from A to B is made ready once */
+  let pair=null;
+  function begin(A,B,m){const s=shapes.get(A.o.id+'|'+B.o.id),deep=!!s?.W,w=s?.way||way(A.o,B.o),mA=mount(A.o),mB=mount(B.o),gap=B.m-A.m,p={A,B,s:deep?s:null,deep,gap,h:deep?s.shape.h:mA.h,yaw0:deep?s.shape.yaw0:mA.yaw0,Y:F9(),R:F9(),T:F3(),psi:deep?s.psi:w.turn,tilt:deep?s.turn[1]:0,lean:deep?s.turn[2]:0,L:0,m0:0,m1:0,hand:null,far:!deep,cut:!deep&&hairpin(A,B)};
+    turnTo(p.Y,p.yaw0,0,0);if(deep){p.R.set(s.R);p.T.set(s.T)}else{const c=Math.cos(p.yaw0),q=Math.sin(p.yaw0);turnTo(p.R,w.turn+mB.yaw0-mA.yaw0,0,0);p.T[0]=c*w.x-q*w.z;p.T[2]=q*w.x+c*w.z}
+    p.L=Math.hypot(p.T[0],p.T[1],p.T[2])||1;if(s&&s.busy)stats.late++;
+    /* the head turns without a jerk from one picture to the next: the pace of turning at each picture is the mean of what comes before and after */
+    const rate=(x,y)=>{if(!x||!y||calmly(x,y))return null;const q=shapes.get(x.o.id+'|'+y.o.id);return q?.W?q.psi/q.L:way(x.o,y.o).turn/Math.max(4,y.m-x.m)},own=p.psi/p.L,r0=rate(before,A),r1=rate(B,links[2]);
+    p.m0=clamp((r0==null?own:(r0+own)/2)*p.L,-1,1);p.m1=clamp((r1==null?own:(r1+own)/2)*p.L,-1,1);
+    const [a,b]=handover(gap,Math.min(gap*.5,deep?s.back:gap*.12),A.o.pano&&B.o.pano),t=(m-A.m)/gap;p.a=Math.max(a,Math.min(.6,t+.02));p.b=Math.max(b,Math.min(.99,p.a+(b-a)*.8));return p}
+  /* a picture alone, while the next one is on its way: it is driven into as far as it carries */
+  const alone=A=>{const p={A,B:A,s:null,deep:false,gap:1,h:mount(A.o).h,yaw0:mount(A.o).yaw0,Y:F9(),R:F9(),T:F3(),psi:0,tilt:0,lean:0,L:1,m0:0,m1:0,a:2,b:3,far:true,one:true};turnTo(p.Y,p.yaw0,0,0);turnTo(p.R,0,0,0);return p};
+  const E9=F9(),MA=F9(),MB=F9(),MC=F9(),PA=F3(),PB=F3(),PC=F3(),C9=F9(),G9=F9(),GA=F3(),GB=F3();
+  const rough=v=>{/* metres for each frame against the size of the grain: 6, 32 and 140 cm */const d=v*tact;return [1-smooth(d,.018,.05),1-smooth(d,.09,.26),1-smooth(d,.4,1.1)]};
+  /* the size of the picture inside follows from how long a frame takes: motion comes before sharpness */
+  let scale=1,slow=0,fast=0,tact=1/60,lifts=0;
+  function adapt(dt){if(!(dt>0)||dt>.4||document.hidden)return;tact+=(Math.min(dt,.05)-tact)*.05;if(dt>1/36)slow++;else slow=Math.max(0,slow-.4);if(dt<1/52)fast++;else fast=Math.max(0,fast-8);
+    if(slow>26&&scale>.55){scale=Math.max(.5,scale*.84);slow=0;fast=0;api.resize()}else if(fast>900&&scale<1&&lifts<3){scale=Math.min(1,scale*1.1);lifts++;fast=0;api.resize()}}
+  const api={canvas,stats,raised,mounts,links,get scale(){return scale},get lost(){return lost},get credit(){return shown?.credit||null},get frame(){return shown?.o||null},flat(m){const r=street.run(m);return !!r&&!r.pano},
+    behind(){const e=shown;return e?.back?(e.mirror??={image:e.back,kind:'round',turn:delta(track.bearing(e.m,14)-(e.o.heading??0)),horizon:.5,id:e.o.id}):null},
+    /* a small copy of the view ahead, for the light in the vehicle */
+    get view(){return shown?.view||null},
+    resize(){const box=canvas.clientWidth?canvas:canvas.parentElement||canvas,d=Math.min(devicePixelRatio||1,phone?1.7:2),w=Math.max(2,Math.round(box.clientWidth*d)),h=Math.max(2,Math.round(box.clientHeight*d)),k=Math.min(1,Math.sqrt((phone?1.5e6:2.6e6)/(w*h)))*scale;W=Math.round(w*k);H=Math.round(h*k);if(canvas.width!==W)canvas.width=W;if(canvas.height!==H)canvas.height=H;gl.viewport(0,0,W,H)},
+    /* someone has leapt to m: everything begins anew there, from standing */
+    leap(m){pace=0;leapt=performance.now();leads.reset();if(links.length&&!(m>=links[0].m&&m<=links.at(-1).m))clear();lastM=-1},
+    step,prefetch(m,speed){if(!links.length)step(m,speed)},
+    /* may the photographs lead at m? */
+    lead(m){step(m);return leads.on&&!lost},
+    /* the most metres of road for each second that the pictures carry, when one would like to drive `want` */
+    hold(want){return !leads.on||fill.end?Infinity:limit(fill.metres,want)},
+    get fill(){return fill},
+    /* the pictures ahead are few: whoever else uses the line should step back */
+    get thirsty(){return links.length>0&&!fill.end&&(!leads.on||fill.metres<Math.max(20,pace*2.6))},
     /* 0..1: how much of what is needed at m is there */
-    pair:m=>pair(m,tempo),ready(m){const q=pair(m,tempo);if(!q)return 0;const a=store.get(q.a.id),b=store.get(q.b.id);return ((a?.ready?1:0)+(b?.ready?1:0))/2},
-    render(m,{dt=.016,speed=0,...cam}={}){
-      if(dead||lost)return 0;if(!W)api.resize();tempo=speed;prefetch(m,speed);const q=pair(m,speed);
-      let A=q&&store.get(q.a.id),B=q&&store.get(q.b.id),t=q?q.t:0;if(A&&!A.ready)A=null;if(B&&!B.ready)B=null;
-      if(q&&!A&&!B){/* not there yet: stay on the nearest picture we have, never black */let best=null;for(const e of store.values())if(e.ready&&Math.abs(e.o.m-m)<120&&(!best||Math.abs(e.o.m-m)<Math.abs(best.o.m-m)))best=e;A=best;t=0}
-      const has=!!(A||B);const last=q?(q.cross?q.next:street.after(q.run)||q.run).to:0,stay=has&&q&&(last-m>Math.max(5,speed*.45)||last>track.length-40);fade=clamp(fade+(stay?dt*2.6:-dt*2.6),0,1);
-      if(!has){if(!held||fade<=0)return 0;A=held;t=0}
-      if(!A){A=B;t=0}if(!B){B=A;t=0}
-      A.used=++tick;B.used=++tick;const turnAB=A===B?0:Math.abs(delta(axis(B.o)-axis(A.o)))*rad,calm=A===B?0:A.o.seq!==B.o.seq||street.quiet(A.o)?1:A.o.pano?smooth(turnAB,.26,.42):smooth(turnAB,.07,.15),s=calm<.99?shapeOf(A,B):null,deep=!!s?.W,wide=B.o.m-A.o.m;
-      if(s!==laid){laid=s;if(s)s.deep=deep?s.trust*(1-calm):0}if(deep)s.deep=Math.min(s.trust*(1-calm),s.deep+dt*5); /* where the two pictures do not explain each other, the simple road takes over and one picture fades into the other */
-      /* sharp beats smooth: the near picture carries the way, the next one takes over late and quickly */
-      const mix=A===B?0:calm>.5?smooth(t,.4,.62):deep?(A.o.pano?smooth(t,.36,.58):smooth(t,.42,.66)):A.o.pano?smooth(t,.4,.7):smooth(t,wide>22?.76:.6,wide>22?.94:.9);
-      shown=mix>.5?B:A;held=shown;if(shown.o!==api.last){api.last=shown.o;onFrame?.(shown.o,shown.credit)}
-      for(const e of [A,B])if(e.hd)e.hdIn=Math.min(1,(e.hdIn||0)+dt*5);
-      for(const k of mounts.values())if(k.to){const e=1-Math.exp(-dt*1.4);k.h+=(k.to.h-k.h)*e;k.yaw0+=(k.to.yaw0-k.yaw0)*e}
-      let f=frame(A,cam,W/H);if(A!==B&&(A.o.seq!==B.o.seq)){const g=frame(B,cam,W/H);f=Object.fromEntries(Object.keys(f).map(k=>[k,f[k]+(g[k]-f[k])*mix]))}light(A,B,dt);const C=mat(f.yaw,f.pitch,f.roll),lean=s?s.pitch*s.deep:0,high=(A.o.pano?2.3:1.45)-drop;
-      const g=A===B?{x:0,z:Math.max(1,q?q.b.m-q.a.m:10),turn:0}:way(A.o,B.o);if(A===B)t=clamp((m-A.o.m)/g.z,-.6,1.2);
-      const psi=g.turn+(s?s.yaw*s.deep:0),dr=s?s.drift*s.deep:0,X=g.x*Math.cos(dr)+g.z*Math.sin(dr),Z=g.z*Math.cos(dr)-g.x*Math.sin(dr),L0=Math.hypot(X,Z);
-      /* the head turns without a jerk from one picture to the next: the pace of turning at each picture is the mean of what comes before and after */
-      const I=q&&!q.cross?q.run.items:null,ix=q?.idx,k0=ix?q.k:q?.i,near=n=>I?(ix?I[ix[k0+n]]:I[k0+n]):null,P=near(-1),N=near(2),pace=(a,b,c)=>a&&c?delta(axis(c)-axis(a))*rad/Math.max(4,c.m-a.m)*L0:psi;
-      const m0=A===B?0:pace(P,A.o,B.o),m1=A===B?0:pace(A.o,B.o,N),t2=t*t,t3=t2*t,e=A===B?0:(t3-2*t2+t)*clamp(m0,-1,1)+(3*t2-2*t3)*psi+(t3-t2)*clamp(m1,-1,1);
-      const bulge=-L0*psi*.5*t*(1-t),ex=X*t+bulge*Z/(L0||1),ez=Z*t-bulge*X/(L0||1),ce=Math.cos(e),se=Math.sin(e),seen=(x,z,turn)=>{const a=x-ex,b=z-ez;return [a*ce-b*se,a*se+b*ce,turn]};
-      const quiet=(p,z,turn)=>calm?[p[0]*(1-calm),p[1]*(1-calm)+z*calm,p[2]*(1-calm)+turn*calm]:p,ahead1=Math.min(L0,12)*.45,atA=quiet(seen(0,0,e),-t*ahead1,0),atB=A===B?atA:quiet(seen(X,Z,e-psi),(1-t)*ahead1,0);api.last3={psi,e,X,Z,drift:dr,q:s?.quality,side:s?.side};
-      /* where the picture before stood, seen from here */
-      let C3=null,at3=null;if(A!==B&&A.o.pano&&!calm){const c=near(-1),e3=c&&store.get(c.id);if(e3?.ready&&c.pano&&A.o.m-c.m<30){const g3=way(c,A.o),s3=shapes.get(c.id+'|'+A.o.id),p3=g3.turn+(s3?.yaw||0),d3=s3?.drift||0,x3=g3.x*Math.cos(d3)+g3.z*Math.sin(d3),z3=g3.z*Math.cos(d3)-g3.x*Math.sin(d3);C3=e3;e3.used=tick;at3=seen(-x3*Math.cos(p3)+z3*Math.sin(p3),-x3*Math.sin(p3)-z3*Math.cos(p3),e+p3)}}
-      const common=u=>{gl.uniform1f(u.third,0);if(C3){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,C3.tex);gl.uniform4f(u.fc,0,street.hood(C3.o),(C3.o.spin||0)/360,street.hood(C3.o,true));gl.uniform4f(u.rc,at3[0],at3[1],at3[2],0);gl.uniform3fv(u.gc,C3.gain||A.gain||ONE)}gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.apart,Math.max(smooth(calm,0,.3),smooth(wide,12,17)));gl.uniform1f(u.fade,1);gl.uniform1f(u.up,drop);
-        /* what the compass did not know is shared: at A picture A stands as it was taken, at B picture B */
-        gl.uniform2f(u.pt,-lean*t,lean*(1-t));gl.uniform1f(u.early,Math.min(1,Math.max(0,t)*5));set(u,'a',A,0,atA);set(u,'b',B,1,atB)};
-      gl.useProgram(flatP.p);common(flatP.u);gl.uniform1f(flatP.u.high,high);gl.disable(gl.DEPTH_TEST);
-      gl.bindBuffer(gl.ARRAY_BUFFER,tri);for(const a of [aD,aW])if(a!==aP)gl.disableVertexAttribArray(a);gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);
-      if(deep){
-        const L={...lens(A),h:s.shape.h},kind=L.pano?'o':L.h.toFixed(3)+L.th.toFixed(3);
-        gl.bindBuffer(gl.ARRAY_BUFFER,dirs);if(laidDirs!==kind){laidDirs=kind;api.D=directions(L);gl.bufferData(gl.ARRAY_BUFFER,api.D,gl.DYNAMIC_DRAW);api.on=null}
-        gl.disableVertexAttribArray(aP);gl.enableVertexAttribArray(aD);gl.vertexAttribPointer(aD,3,gl.FLOAT,false,0,0);
-        gl.bindBuffer(gl.ARRAY_BUFFER,invs);if(api.on!==s){api.on=s;const D=api.D,w=new Float32Array(GW*GH*3);for(let i=0;i<GW*GH;i++){w[i*3]=s.W[i];w[i*3+1]=modelInverse(D[i*3],D[i*3+1],D[i*3+2],A.o.pano?2.3:1.45);w[i*3+2]=s.sky[i]}gl.bufferData(gl.ARRAY_BUFFER,w,gl.DYNAMIC_DRAW)}
-        gl.enableVertexAttribArray(aW);gl.vertexAttribPointer(aW,3,gl.FLOAT,false,0,0);
-        gl.useProgram(deepP.p);common(deepP.u);gl.uniform1f(deepP.u.deep,s.deep);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clear(gl.DEPTH_BUFFER_BIT);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,tris);gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0)
-      }
+    ready(m){extend(m);const A=links[0],B=links[1];if(!A)return 0;if(!B)return A.ready?1:0;return A.ready&&B.ready&&settled(A,B)?1:((A.tex?1:0)+(B.tex?1:0))/2.5},
+    render(m,{dt=.016,speed,...cam}={}){
+      if(dead||lost||!programs())return 0;if(!(W>2))api.resize();step(m,speed);adapt(dt);
+      let A=links[0],B=links[1];if(A&&!A.tex)A=null;if(B&&!B.tex)B=null;
+      if(!pair||pair.A.gone||pair.B.gone||(A&&pair.A!==A)||pair.one&&A&&B&&m>=A.m){ /* a new pair begins, or the picture that was missing has come */
+        if(A&&B&&m>=A.m){const t=(m-A.m)/(B.m-A.m);if(!pair?.one||pair.A!==A||t<.6)pair=begin(A,B,m);else if(links.length>2&&links[2].tex)leave(B)}
+        else if(A)pair=pair&&!pair.A.gone&&pair.A===A?pair:alone(A);
+        else if(before?.tex)pair=pair&&pair.one&&pair.A===before?pair:alone(before);
+        else if(B)pair=alone(B);else pair=null}
+      const has=!!pair;fade=cam.cut&&has?1:clamp(fade+(has?dt*4:-dt*4),0,1);if(!has)return 0;
+      const p=pair;A=p.A;B=p.B;const s=p.s,deep=p.deep,one=!!p.one;let t=one?0:clamp((m-A.m)/p.gap,-.3,1.35);const mix=one?0:smooth(t,p.a,p.b);
+      const top=mix>.5?B:A;if(top!==shown){shown=top;if(!top.credit)street.credit(top.o).then(c=>{top.credit=c;if(shown===top)onFrame?.(top.o,c)});else onFrame?.(top.o,top.credit)}
+      for(const e of one?[A]:[A,B])if(e.hd){e.hdIn=Math.min(1,(e.hdIn||0)+dt*4);if(e.small&&e.hdIn>=1){release(e.tex);e.tex=e.hd;e.hd=null;e.small=false}}
+      for(const k of mounts.values())if(k.to){const e=1-Math.exp(-dt*.7);k.h+=(k.to.h-k.h)*e;k.yaw0+=(k.to.yaw0-k.yaw0)*e}
+      const f=frame(A,cam,W/H);if(A.o.seq!==B.o.seq){const g=frame(B,cam,W/H);for(const k in f)f[k]+=(g[k]-f[k])*mix}light(A,dt);if(!one)light(B,dt);
+      if(!A.o.pano){f.pitch+=p.h-mount(A.o).h;f.yaw+=p.yaw0-mount(A.o).yaw0}mat(C9,f.yaw,f.pitch,f.roll);
+      /* where the eye is on the way from A to B, and how it is turned: at A exactly as A was taken, at B exactly as B */
+      const L=p.L,T=p.T;let ex,ey,ez,e;
+      if(one){const z=clamp(m-A.m,-20,34);e=clamp(delta(track.bearing(m,7)-track.bearing(A.m,7))*rad,-.6,.6);ex=z*Math.sin(p.yaw0*-1+e*.5);ey=0;ez=z*Math.cos(p.yaw0*-1+e*.5)}
+      else{const t2=t*t,t3=t2*t;e=(t3-2*t2+t)*p.m0+(3*t2-2*t3)*p.psi+(t3-t2)*p.m1;const bulge=-L*p.psi*.5*t*(1-t);ex=T[0]*t+bulge*T[2]/L;ey=T[1]*t;ez=T[2]*t-bulge*T[0]/L}
+      turnTo(E9,e,p.tilt*t,p.lean*t);mulT(MA,E9,p.Y);mul(MB,p.R,MA);
+      if(p.cut){const k=.17,on=L*.85;turnTo(E9,k*Math.tanh(e/k),0,0);mulT(MA,E9,p.Y);turnTo(E9,k*Math.tanh((e-p.psi)/k),0,0);mulT(MB,E9,p.Y);const c=Math.cos(p.yaw0),q=Math.sin(-p.yaw0);back3(PA,MA,-q*on*t,0,-c*on*t);back3(PB,MB,q*on*(1-t),0,c*on*(1-t))}
+      else{back3(PA,MA,-ex,-ey,-ez);back3(PB,MA,T[0]-ex,T[1]-ey,T[2]-ez)}
+      PA[1]+=drop;PB[1]+=drop;
+      api.last=p;api.at={t,mix,ex,ez,e};
+      /* each camera sets its own brightness. On the way from A to B both are shown with the brightness that lies between them, so nothing flickers when they change places */
+      for(let i=0;i<3;i++){const x=A.gain[i],y=(B.gain||A.gain)[i],r=one||!A.mean||!B.mean?1:clamp(B.mean[i]/A.mean[i],.7,1.43),k=clamp(t,0,1);GA[i]=x*Math.pow(r,k*.85);GB[i]=y*Math.pow(r,(k-1)*.85)}
+      /* where the picture before stood, seen from here: it shows the road that the car of A hides */
+      let C3=null;if(!one&&A.o.pano&&before?.ready&&before.o.pano&&before.o.seq===A.o.seq&&A.m-before.m<30){const q=shapes.get(before.o.id+'|'+A.o.id);if(q?.W){C3=before;mulT(MC,q.R,MA);const x=q.T[0],y=q.T[1],z=q.T[2],R=q.R;back3(PC,MA,-(R[0]*x+R[1]*y+R[2]*z)-ex,-(R[3]*x+R[4]*y+R[5]*z)-ey,-(R[6]*x+R[7]*y+R[8]*z)-ez);PC[1]+=drop}}
+      const high=(A.o.pano?2.3:1.45)-drop,grit=rough(pace),bend=Math.max(smooth(Math.abs(p.psi),.26,.42),deep?0:1),dist=one?10:p.gap;
+      for(const g of deep?[flatP,deepP]:[flatP]){const u=g.u;gl.useProgram(g.p);
+        gl.uniform1f(u.third,C3?1:0);if(C3){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,C3.tex.t);gl.uniform4f(u.fc,0,street.hood(C3.o),(C3.o.spin||0)/360,street.hood(C3.o,true));gl.uniformMatrix3fv(u.mc,false,flip(G9,MC));gl.uniform3fv(u.pc,PC);gl.uniform3fv(u.gc,C3.gain||A.gain||ONE)}
+        gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C9);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.apart,Math.max(bend,smooth(dist,12,17)));gl.uniform1f(u.fade,1);gl.uniform3f(u.rough,grit[0],grit[1],grit[2]);gl.uniform1f(u.early,Math.min(1,Math.max(0,t)*5));
+        gl.uniform2f(u.fine2,A.hd?A.hdIn:0,B.hd?B.hdIn:0);gl.uniform2f(u.rim2,.93,B===A?.93:.35+.58*smooth(t,.45,1)); /* a windscreen picture seen from behind its own camera covers only the middle: it comes in without an edge */
+        for(const [n,q,base,M,P,G] of [['a',A,0,MA,PA,GA],['b',B,1,MB,PB,GB]]){const o=q.o,l=lens(q);gl.activeTexture(gl.TEXTURE0+base);gl.bindTexture(gl.TEXTURE_2D,q.tex?.t||blank);gl.activeTexture(gl.TEXTURE2+base);gl.bindTexture(gl.TEXTURE_2D,q.hd?.t||blank);
+          gl.uniform4f(u['f'+n],o.pano?0:1,o.pano?street.hood(o):l.tw,o.pano?(o.spin||0)/360:l.th,o.pano?street.hood(o,true):n==='a'||q.o.seq===A.o.seq?p.h:l.h);gl.uniform3fv(u['g'+n],G);gl.uniform4fv(u['w'+n],q.hdBox||NOX);gl.uniformMatrix3fv(u['m'+n],false,flip(G9,M));gl.uniform3fv(u['p'+n],P)}
+        if(g===flatP){gl.uniform1f(u.high,high);if(deep)gl.uniform2f(u.wide,13,90);else gl.uniform2f(u.wide,17,240);gl.disable(gl.DEPTH_TEST);gl.bindBuffer(gl.ARRAY_BUFFER,tri);for(const a of [aD,aW])if(a!==aP)gl.disableVertexAttribArray(a);gl.enableVertexAttribArray(aP);gl.vertexAttribPointer(aP,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3)}
+        else{const l=lens(A),kind=A.o.pano?'o':p.h.toFixed(4)+l.th.toFixed(3);gl.bindBuffer(gl.ARRAY_BUFFER,dirs);if(laidDirs!==kind){laidDirs=kind;gl.bufferData(gl.ARRAY_BUFFER,directions({...l,h:p.h}),gl.DYNAMIC_DRAW)}
+          gl.disableVertexAttribArray(aP);gl.enableVertexAttribArray(aD);gl.vertexAttribPointer(aD,3,gl.FLOAT,false,0,0);
+          gl.bindBuffer(gl.ARRAY_BUFFER,invs);if(laid!==s){laid=s;for(let i=0,k=0;i<GW*GH;i++){sheet[k++]=s.W[i];sheet[k++]=s.sky[i]}gl.bufferData(gl.ARRAY_BUFFER,sheet,gl.DYNAMIC_DRAW)}gl.enableVertexAttribArray(aW);gl.vertexAttribPointer(aW,2,gl.FLOAT,false,0,0);
+          gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clear(gl.DEPTH_BUFFER_BIT);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,tris);gl.drawElements(gl.TRIANGLES,idx.length,gl.UNSIGNED_SHORT,0)}}
       return smooth(fade,0,1)},
-    reset(){fade=0;held=null;shown=null},
-    busy(m){const q=pair(m,tempo);if(!q)return false;const a=store.get(q.a.id),b=store.get(q.b.id);return !(a?.ready||a?.bad)||!(b?.ready||b?.bad)||fade<1||running>0},
-    dispose(){dead=true;worker?.terminate();for(const e of store.values()){e.gone=true;e.ctrl.abort();if(e.tex)gl.deleteTexture(e.tex);if(e.hd)gl.deleteTexture(e.hd)}store.clear();shapes.clear();gl.getExtension('WEBGL_lose_context')?.loseContext()}
+    reset(){fade=0;pair=null;shown=null},
+    /* is there still something to do while nothing moves? */
+    busy(){if(built<3&&!lost)return true;for(let i=0;i<links.length;i++){const e=links[i];if(e.coming||i<4&&!e.ready&&!e.bad||e.hd&&e.hdIn<1&&i<2)return true}return fill.links>0&&(!leads.on&&fill.links>=3||fade>0&&fade<1)},
+    dispose(){dead=true;depth?.terminate();fetcher?.terminate();if(!fetcher)asks({ranks:[]});clear();shapes.clear();gl.getExtension('WEBGL_lose_context')?.loseContext()}
   };
   return api
 }

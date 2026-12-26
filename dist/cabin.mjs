@@ -183,7 +183,7 @@ export async function createCabin({mode='auto',quality='auto',renderer,hand='lef
       if(goal&&dt>0){if(dir.distanceTo(goal.dir)>.3||Math.abs(aim.sky-goal.sky)>.35||Math.abs(aim.sun-goal.sun)>1){fade=1;from=shown}if(fade>0){fade=Math.max(0,fade-dt/.55);const k=fade*fade*(3-2*fade);for(const c of ['sun','sky','ground','low'])L[c].lerp(from[c],k);dir.lerp(from.dir,k).normalize()}}
       goal=aim;shown={dir:dir.clone(),sun:L.sun.clone(),sky:L.sky.clone(),ground:L.ground.clone(),low:L.low.clone()};const up=smooth(-.03,.05,high);
       const S=U.uSun.value.copy(dir);if(S.y<.02)S.y=.02;
-      sunLight.position.copy(sunLight.target.position).addScaledVector(dir,3);sunLight.color.copy(L.sun);sunLight.intensity=L.shade*up;sunLight.visible=sunLight.intensity>.002;
+      sunLight.position.copy(sunLight.target.position).addScaledVector(dir,3);sunLight.color.copy(L.sun);sunLight.intensity=L.shade*up;sunLight.shadow.autoUpdate=sunLight.intensity>.002; /* in the shade it stays in the scene without light: taking it out would make every material of the vehicle anew, a second's halt at each first shadow */
       const lift=spec.lift??1.55,lamp=L.tunnel?Math.pow(.5+.5*Math.cos((d.m||0)/16*2*Math.PI),3)*1.15+.16:0;
       /* never quite black: moonlight, and at night the lit road shines back into the car */
       const n=1-smooth(.02,.30,luma(L.sky)),back=lights.on*n;L.sky.r+=.050*n;L.sky.g+=.062*n;L.sky.b+=.092*n;L.ground.r+=.02*n+.20*back;L.ground.g+=.022*n+.18*back;L.ground.b+=.03*n+.14*back;
@@ -194,7 +194,7 @@ export async function createCabin({mode='auto',quality='auto',renderer,hand='lef
       const dusk=1-smooth(.10,.75,luma(L.sky)+luma(L.sun)*.12*L.shade*up);glow+=(dusk-glow)*(dt?1-Math.exp(-dt*2.5):1);
       U.uGlow.value=.05+glow*.95;faceMat.emissiveIntensity=.02+glow*.62;liveMat.emissiveIntensity=(mode==='bicycle'?.10:.02)+glow*.5;faceMat.emissive.setRGB(1,.86,.62);
       if(screenMat){screenMat.uniforms.uSunC.value.copy(L.sun);screenMat.uniforms.uTop.value.copy(U.uSky.value).multiplyScalar(.0065);const t=screenMat.uniforms.uTop.value,k=L.shade*up*clamp(dir.y)*.0048;t.r+=L.sun.r*k*1.1;t.g+=L.sun.g*k;t.b+=L.sun.b*k*.86}
-      const open=mode!=='auto';L.dir=dir;refl.update(L,Q.env);inside.envMap=faceMat.envMap=liveMat.envMap=shine.envMap=refl.inside;
+      const open=mode!=='auto';L.dir=dir;refl.update(L,Q.env,!L.env);inside.envMap=faceMat.envMap=liveMat.envMap=shine.envMap=refl.inside;
       /* paint and outside chrome mirror the world's own sky if it gives one, turned with the road */
       if(L.env){outsideM.envMap=L.env;outsideM.envMapRotation.setFromQuaternion(chassis,'YXZ')}else{outsideM.envMap=refl.outside;outsideM.envMapRotation.set(0,0,0)}
       if(open)for(const k of [inside,faceMat,liveMat,shine]){k.envMap=outsideM.envMap;k.envMapRotation.copy(outsideM.envMapRotation)}
@@ -234,6 +234,9 @@ export async function createCabin({mode='auto',quality='auto',renderer,hand='lef
     lampsAt(r){const M=new Matrix4().makeRotationFromEuler(e0.set(r.pitch||0,-(r.heading||0),-(r.bank||0),'YXZ')).setPosition(r.x,r.y,r.z),v=new Vector3();for(let i=0;i<2;i++){const l=lamps[i],a=lampU.uLampAt.value[i],b=lampU.uLampTo.value[i];if(!l){a.w=0;continue}v.copy(l.at).applyMatrix4(M);a.set(v.x,v.y,v.z,l.intensity*lights.on);v.copy(l.dir).transformDirection(M);b.set(v.x,v.y,v.z,0)}return lampU},
     /* over the finished world, in the same canvas */
     draw(r=renderer){const ac=r.autoClear;r.autoClear=false;r.clearDepth();r.render(scene,camera);r.autoClear=ac},
+    /* the vehicle on the screen, in the mirrors, and what the mirrors show: for warm.mjs */
+    get glass(){return mirrors[0]?.target||null},
+    parts(){const q=mirrors[0];return [{scene,camera},...(q?[{scene,camera:q.local,target:q.target},{scene:rear.scene,camera:q.local,target:q.target}]:[])]},
     dispose(){for(const o of own)o.dispose?.();refl.dispose();sunLight.dispose()}
   };
   const s=renderer.getSize(new (Object.getPrototypeOf(sunLight.shadow.mapSize).constructor)());api.resize(s.x,s.y);api.meshes=meshes;return api

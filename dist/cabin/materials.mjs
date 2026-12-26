@@ -101,19 +101,21 @@ export function makeReflections(renderer,open=false){
         w=max(w,win(vec2(90.,9.),vec2(34.,12.),vec2(abs(az),el),3.));w=max(w,win(vec2(180.,2.),vec2(22.,8.),vec2(abs(az),el),3.));
         vec3 room=mix(vec3(.13,.098,.074),vec3(.40,.36,.30),smoothstep(.05,.6,y))*(uSky+uLow)*.5;c=mix(room,c,w);}
       gl_FragColor=vec4(c,1.);}`});
-  const scene=new Scene();scene.add(new Mesh(geo,mat));let A=null,B=null,key='';
+  const scene=new Scene();scene.add(new Mesh(geo,mat));let A=null,B=null,last=null,at=-1e9,old=false;
+  const shot=(inner,size)=>{const to=renderer.getRenderTarget(),tm=renderer.toneMapping;U.uIn.value=inner?1:0;const r=gen.fromScene(scene,inner||open?.012:0,.1,20,{size});renderer.setRenderTarget(to);renderer.toneMapping=tm;return r};
   return {
-    /* new pictures only when the light has changed enough to see it */
-    update(L,size=128){
-      const k=[L.sky,L.low,L.ground,L.sun].flatMap(c=>[c.r,c.g,c.b]).map(v=>Math.round(Math.log2(v+.004)*4)).join()+'|'+[L.dir.x,L.dir.y,L.dir.z].map(v=>Math.round(v*9)).join();
-      if(k===key)return false;key=k;
+    /* New pictures only when the light has changed enough to see it, and then not more often than about once a second: each costs the graphics card more than two hundred small drawings,
+       and in a bend, or while a photograph takes over from the land, they followed each other in every frame. The one for the inside and the one for the outside come in different frames;
+       the outside is left out where the world gives its own sky */
+    update(L,size=128,outside=true){
+      const now=performance.now();if(A&&old&&outside&&!open){const b=shot(false,size);B?.dispose();B=b;old=false;return true}
+      const v=[L.sky,L.low,L.ground,L.sun].flatMap(c=>[c.r,c.g,c.b]).map(v=>Math.log2(v+.004)*4).concat([L.dir.x*9,L.dir.y*9,L.dir.z*9]);
+      if(last){let far=0;for(let i=0;i<v.length;i++)far=Math.max(far,Math.abs(v[i]-last[i]));if(far<1||now-at<(far>6?250:900))return false}
+      last=v;at=now;
       U.uSky.value.copy(L.sky).multiplyScalar(1/Math.PI);U.uLow.value.copy(L.low).multiplyScalar(1/Math.PI);U.uGround.value.copy(L.ground).multiplyScalar(1/Math.PI);U.uSunC.value.copy(L.sun).multiplyScalar(.5);U.uSun.value.copy(L.dir);
-      const old=renderer.getRenderTarget(),tm=renderer.toneMapping;
-      U.uIn.value=open?0:1;const a=gen.fromScene(scene,.012,.1,20,{size});U.uIn.value=0;const b=open?a:gen.fromScene(scene,0,.1,20,{size});
-      renderer.setRenderTarget(old);renderer.toneMapping=tm;
-      A?.dispose();if(B&&B!==A)B.dispose();A=a;B=b;return true
+      const a=shot(!open,size);A?.dispose();A=a;if(open)B=a;else if(!B&&outside){B=shot(false,size);old=false}else old=true;return true
     },
     get inside(){return A?.texture||null},get outside(){return B?.texture||null},
-    dispose(){A?.dispose();B?.dispose();gen.dispose();geo.dispose();mat.dispose()}
+    dispose(){A?.dispose();if(B!==A)B?.dispose();gen.dispose();geo.dispose();mat.dispose()}
   }
 }

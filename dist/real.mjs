@@ -29,8 +29,8 @@ export async function openReal({track,mode='auto',host,ahead,signal,seek,pause,o
   const looking=alongRoute(track,{signal,onFound(l){if(off)return;photos=l;road=l.filter(p=>p.kind==='place').sort((a,b)=>a.m-b.m);onFound?.(l)}}).catch(e=>{if(!signal?.aborted)console.warn('photographs',e);return []});
   const api={
     film,get cover(){return film.cover},get free(){return film.free},set free(v){film.free=v},get raised(){return film.raised},get photos(){return photos},looking,looked:film.looked,
-    available:m=>film.available(m),reason:()=>film.reason(),show:m=>film.show(m),hide:()=>film.hide(),render:(m,dt,cam)=>film.render(m,dt,cam),busy:()=>film.busy(),
-    seek(m){film.seek(m);card?.hide()},resize:()=>film.resize(),behind:()=>film.behind(),credits,
+    available:m=>film.available(m),reason:()=>film.reason(),show:m=>film.show(m),hide:()=>film.hide(),render:(m,dt,cam)=>film.render(m,dt,cam),busy:()=>film.busy(),hold:w=>film.hold(w),get set(){return film.set},get thirsty(){return film.thirsty},get view(){return film.view},
+    seek(m,wait){film.seek(m,wait);card?.hide()},resize:()=>film.resize(),behind:()=>film.behind(),credits,
     /* the small print of what comes next; call it a few times a second */
     ahead(m,v=0){if(!card)return;const lead=clamp(v*26,320,1100),p=road.find(q=>!q.broken&&q.m>m-Math.max(18,v*2.2)&&q.m-m<lead);card.show(p||null,p?p.m-m:0)},
     open(p){const q=typeof p==='number'?best(photos).sort((a,b)=>Math.abs(a.m-p)-Math.abs(b.m-p))[0]:p||best(photos)[0];if(q)large(q)},
