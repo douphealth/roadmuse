@@ -24,11 +24,28 @@ export const profiles={
 };
 export const place=(name,p)=>({name,p});
 export const trips=[
-  ['Amalfi Coast',place('Amalfi, Italy',[14.60282,40.63323]),place('Positano, Italy',[14.48512,40.63097])],
-  ['Athens Riviera',place('Glyfada, Greece',[23.7528,37.8608]),place('Vouliagmeni, Greece',[23.776,37.8118])],
-  ['San Francisco',place('Ferry Building, San Francisco',[-122.3941,37.7952]),place('Fort Point, San Francisco',[-122.4765,37.8094])],
-  ['Central Paris',place('Place de la Concorde, Paris',[2.3211,48.8656]),place('Arc de Triomphe, Paris',[2.295,48.8737])],
-  ['Tokyo Bay',place('Tokyo Station, Japan',[139.765,35.6813]),place('Tokyo Tower, Japan',[139.7454,35.6588])]
+  ["Verdon Gorge",place("Pont de Soleils, France",[6.416,43.792]),place("Moustiers-Sainte-Marie, France",[6.217,43.776]),{id:"verdon",where:"France",note:"Along the rim of a white limestone canyon",photos:100}],
+  ["Sa Calobra",place("Coll dels Reis, Mallorca",[2.8186,39.8186]),place("Sa Calobra, Mallorca",[2.801,39.8506]),{id:"calobra",where:"Spain",note:"A coiled road that drops to a small bay",photos:97}],
+  ["Calanques de Piana",place("Porto",[8.696,42.266]),place("Piana",[8.637,42.239]),{id:"piana",where:"Corsica, France",note:"Red granite needles straight above the sea",photos:89}],
+  ["Furka Pass",place("Realp, Switzerland",[8.5013,46.598]),place("Gletsch, Switzerland",[8.3634,46.5614]),{id:"furka",where:"Switzerland",note:"Hairpins from the Urseren valley to the Rhône Glacier",photos:81}],
+  ["Gorges du Tarn",place("Le Rozier",[3.208,44.192]),place("Sainte-Énimie",[3.411,44.366]),{id:"tarn",where:"France",note:"Villages and overhanging cliffs along a green river",photos:97}],
+  ["Fuji Subaru Line",place("Fujikawaguchiko, Japan",[138.78,35.478]),place("Mount Fuji 5th Station, Japan",[138.733,35.395]),{id:"fuji",where:"Japan",note:"Through the woods up the side of Mount Fuji"}],
+  ["Alpe d’Huez",place("Le Bourg-d’Oisans",[6.031,45.056]),place("Alpe d’Huez",[6.071,45.092]),{id:"alpe",where:"France",note:"The hairpins every cyclist knows by number",photos:99}],
+  ["Central Paris",place("Place de la Concorde, Paris",[2.3211,48.8656]),place("Arc de Triomphe, Paris",[2.295,48.8737]),{id:"paris",where:"France",note:"The Champs-Élysées from end to end"}],
+  ["Cime de la Bonette",place("Jausiers",[6.73,44.415]),place("Saint-Étienne-de-Tinée",[6.925,44.257]),{id:"bonette",where:"France",note:"One of the highest paved roads in Europe",photos:99}],
+  ["Verdon, north bank",place("Moustiers-Sainte-Marie",[6.2223,43.844]),place("Castellane",[6.5128,43.847]),{id:"verdon-north",where:"France",note:"The other side of the canyon, past its viewpoints",photos:95}],
+  ["Corniche de l’Esterel",place("Agay",[6.859,43.433]),place("Le Trayas",[6.9235,43.476]),{id:"esterel",where:"France",note:"Red rock and blue coves west of Cannes",photos:95}],
+  ["Grimsel Pass",place("Gletsch, Switzerland",[8.3634,46.5614]),place("Handegg, Switzerland",[8.3047,46.6217]),{id:"grimsel",where:"Switzerland",note:"Bare granite and turquoise reservoirs",photos:62}],
+  ["Amalfi Coast",place("Amalfi, Italy",[14.60282,40.63323]),place("Positano, Italy",[14.48512,40.63097]),{id:"amalfi",where:"Italy",note:"Cliffs, coves and lemon terraces above the sea"}],
+  ["Cape Sounion",place("Palaia Fokaia, Greece",[23.956,37.68]),place("Temple of Poseidon, Greece",[24.026,37.652]),{id:"sounion",where:"Greece",note:"The Attic shore, up to the temple of Poseidon"}],
+  ["Big Sur",place("Carmel, California",[-121.923,36.538]),place("Big Sur, California",[-121.806,36.27]),{id:"bigsur",where:"United States",note:"Highway 1 and Bixby Creek Bridge over the Pacific"}],
+  ["Cap de Formentor",place("Port de Pollença, Mallorca",[3.082,39.906]),place("Formentor Lighthouse, Mallorca",[3.213,39.9615]),{id:"formentor",where:"Spain",note:"Pines, sea cliffs and a lighthouse at the end",photos:74}],
+  ["Stelvio Pass",place("Trafoi, Italy",[10.501,46.546]),place("Stelvio Pass, Italy",[10.453,46.5286]),{id:"stelvio",where:"Italy",note:"The famous wall of hairpins below the Ortler",photos:75}],
+  ["Grossglockner Road",place("Fusch, Austria",[12.8256,47.164]),place("Kaiser-Franz-Josefs-Höhe, Austria",[12.753,47.074]),{id:"glockner",where:"Austria",note:"High alpine bends up to the Pasterze glacier"}],
+  ["Transfăgărășan",place("Cârțișoara, Romania",[24.617,45.67]),place("Bâlea Lake, Romania",[24.617,45.603]),{id:"transfagarasan",where:"Romania",note:"From forest to a glacial lake in the Carpathians"}],
+  ["Golden Gate",place("Fort Point, San Francisco",[-122.4765,37.806]),place("Marin Headlands, California",[-122.4994,37.827]),{id:"goldengate",where:"United States",note:"Over the bridge to the headlands"}],
+  ["Athens Riviera",place("Glyfada, Greece",[23.7528,37.8608]),place("Vouliagmeni, Greece",[23.776,37.8118]),{id:"riviera",where:"Greece",note:"Beaches and pines south of Athens"}],
+  ["Tokyo",place("Tokyo Station, Japan",[139.765,35.6813]),place("Tokyo Tower, Japan",[139.7454,35.6588]),{id:"tokyo",where:"Japan",note:"From the red-brick station to the red tower"}]
 ];
 export function decode6(encoded){
   if(typeof encoded!=='string'||encoded.length>4000000)throw Error('Missing or oversized route geometry.');
@@ -59,7 +76,7 @@ export class Path{
     this.length=this.m.at(-1);
     if(this.length<5)throw Error('Choose two different places at least a few metres apart.');
     this.turns=turns.filter(t=>this.m[t.begin_shape_index]!=null).map(t=>({
-      at:this.m[t.begin_shape_index],name:t.street_names?.[0]||'',instruction:String(t.instruction||''),ferry:Boolean(t.ferry),rough:Boolean(t.rough)
+      at:this.m[t.begin_shape_index],name:t.street_names?.[0]||'',instruction:String(t.instruction||''),type:Number(t.type)||0,ferry:Boolean(t.ferry),rough:Boolean(t.rough)
     }));
   }
   index(m){
