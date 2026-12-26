@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Roadmuse — 3D Route Simulator for Cars, Scooters &amp; Bicycles</title>
+<meta name="description" content="Pick two places, choose your ride and preview the turns of a real route in first person. Explore the map, step into street photos, or bring a GPX track.">
+<meta name="theme-color" content="#111c1a"><meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="assets/mark.svg"><link rel="preload" href="assets/dm-700Bold.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css"><script type="module" src="app.mjs"></script>
+</head><body>
+<main id="planner">
+<picture class="cover"><source media="(max-width:680px)" srcset="assets/coast-sm.webp"><img src="assets/coast.webp" width="1672" height="941" alt="" fetchpriority="high"></picture>
+<header>
+  <div class="brand"><img src="assets/mark.svg" width="40" height="36" alt="">Roadmuse</div>
+  <nav aria-label="Route tools">
+    <button id="explore" class="navbtn"><i data-icon="Compass"></i><span>Explore</span></button>
+    <button id="saved" class="navbtn"><i data-icon="Bookmark"></i><span>Saved<span class="wide"> routes</span></span></button>
+    <button class="round help" title="How it works" aria-label="How it works"><i data-icon="CircleHelp"></i></button>
+  </nav>
+</header>
+<section class="main">
+  <div class="kicker"><i data-icon="Earth"></i>3D ROUTE SIMULATOR</div>
+  <h1>Drive <em>anywhere<span>.</span></em></h1>
+  <p class="lead">Pick two places. See the road from the driver’s seat.</p>
+  <form id="plan" autocomplete="off">
+    <div class="locations glass">
+      <div class="field"><i data-icon="CircleDot"></i><div class="input"><label for="from">From</label><input id="from" required maxlength="200" spellcheck="false" placeholder="Starting point" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="fromlist"></div>
+        <button id="locate" type="button" class="round clear" title="Use my location" aria-label="Use my location"><i data-icon="LocateFixed"></i></button>
+        <div class="options" id="fromlist" role="listbox" aria-label="Starting places" hidden></div></div>
+      <button id="swap" type="button" class="round" title="Swap locations" aria-label="Swap locations"><i data-icon="Repeat2"></i></button>
+      <div class="field"><i data-icon="MapPin"></i><div class="input"><label for="to">To</label><input id="to" required maxlength="200" spellcheck="false" placeholder="Destination" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="tolist"></div>
+        <button id="pin" type="button" title="Pick points on the map" aria-label="Pick points on the map" class="round clear"><i data-icon="Map"></i></button>
+        <div class="options" id="tolist" role="listbox" aria-label="Destinations" hidden></div></div>
+    </div>
+    <fieldset id="vehicles"><legend class="sr">Choose a vehicle</legend></fieldset>
+    <button id="start" type="submit" class="primary"><i data-icon="Play"></i><span>Start drive</span></button>
+    <p id="status" role="status" hidden></p>
+    <div class="quick"><button id="pick" type="button"><i data-icon="MapPinPlus"></i>Pick on map</button><span></span><button type="button" id="import"><i data-icon="FileUp"></i>Import track</button></div>
+    <input type="file" id="file" accept=".gpx,.geojson,.json" hidden>
+  </form>
+</section>
+<footer><button id="demo"><span class="sample-icon"><i data-icon="Play"></i></span><span>Try a sample drive <b>Monaco circuit</b></span></button>
+  <div class="photo-caption"><i data-icon="MapPin"></i><span>Amalfi Coast, Italy</span></div>
+</footer>
+</main>
+<section id="ride" aria-label="3D route playback" hidden>
+  <canvas id="world" aria-label="Illustrated perspective simulation of your track"></canvas>
+  <div class="topbar">
+    <button id="back" class="round dark" title="Back to planner" aria-label="Back to planner"><i data-icon="X"></i></button>
+    <div class="titlebar dark"><strong id="rideName"></strong><small id="source"></small></div>
+    <button id="save" class="round dark" title="Save route" aria-label="Save route"><i data-icon="Bookmark"></i></button>
+    <button id="sound" class="round dark" title="Toggle sound" aria-label="Toggle sound" aria-pressed="false"><i data-icon="VolumeX"></i></button>
+    <button id="full" class="round dark" title="Full screen" aria-label="Toggle full screen"><i data-icon="Maximize"></i></button>
+  </div>
+  <button id="mini" class="dark" aria-label="Open route map"><canvas id="trace"></canvas><span><i data-icon="Expand"></i></span></button>
+  <div id="cue" class="dark"></div>
+  <div id="dock">
+    <div class="utilities">
+      <div id="speed" class="dark"><b>0</b> km/h</div>
+      <button id="mapView" class="dark"><i data-icon="Map"></i>Map</button>
+      <button id="camera" class="dark"><i data-icon="Camera"></i><span>Cockpit</span></button>
+      <button id="street" class="dark"><i data-icon="Aperture"></i>Street photos</button>
+      <button id="light" class="round dark" title="Change lighting" aria-label="Change lighting"><i data-icon="Sun"></i></button>
+    </div>
+    <div id="player" class="dark">
+      <button id="play" class="round" aria-label="Pause"><i data-icon="Pause"></i></button>
+      <button id="restart" class="round clear" title="Restart" aria-label="Restart"><i data-icon="RotateCcw"></i></button>
+      <div class="seek"><div><span id="metres"></span><span id="length"></span></div><input id="scrub" aria-label="Route position" type="range" min="0" max="10000" value="0" step="1"></div>
+      <button id="rate" title="Change playback speed" aria-label="Change playback speed">1×</button>
+      <button id="next" title="Next turn" aria-label="Next turn" class="round clear"><i data-icon="SkipForward"></i></button>
+    </div>
+    <div class="credits" id="credits"></div>
+  </div>
+  <div class="arrival dark" hidden><div class="kicker"><i data-icon="Flag"></i>ARRIVED</div><h2 id="arrival"></h2><p id="summary"></p><button class="primary" id="again">Replay drive</button><button id="done">Plan another route</button></div>
+  <div class="intro"><canvas id="overview"></canvas><strong id="introName"></strong><span id="introDist"></span><button id="skip">Skip intro</button></div>
+</section>
+<dialog id="modal"><div class="modal-head"><h2 id="dialogTitle"></h2><button class="round close" aria-label="Close dialog"><i data-icon="X"></i></button></div><div id="body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>Roadmuse needs JavaScript to calculate and play routes.</noscript>
+</body></html>
