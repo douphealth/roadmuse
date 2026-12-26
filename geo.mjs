@@ -138,7 +138,9 @@ export function tripData(data,start,end){
 export async function route(start,end,mode,signal){
   if(!Object.hasOwn(profiles,mode)||!isLL(start)||!isLL(end))throw Error('Check both locations and vehicle.');
   if(dist(start,end)<5)throw Error('Choose a different destination.');
-  const opts={locations:[start,end].map(([lon,lat])=>({lon,lat})),costing:mode,units:'kilometers',language:'en-US',shape_format:'polyline6'};
+  /* a drive from the list is about that one road: every vehicle rides it, and not the shortest way for its kind */
+  const listed=mode!=='auto'&&trips.some(t=>[[1,2],[2,1]].some(([a,b])=>dist(t[a].p,start)<30&&dist(t[b].p,end)<30)),road=listed?'auto':mode;
+  const opts={locations:[start,end].map(([lon,lat])=>({lon,lat})),costing:road,units:'kilometers',language:'en-US',shape_format:'polyline6'};
   const url=services.router+'?json='+encodeURIComponent(JSON.stringify(opts));
   const data=await getJSON(url,{signal,ms:14000,headers:{'X-Client-Id':location.hostname||'roadmuse'}}).catch(e=>{
     if(signal?.aborted)throw e;
@@ -146,7 +148,8 @@ export async function route(start,end,mode,signal){
     if([400,404,442].includes(e.code))throw Error('No route found for this vehicle. Try nearer points on the same road network.');
     throw Error('Could not reach the route service. Retry or try the Monaco circuit below.')
   });
-  return tripData(data,start,end)
+  const trip=tripData(data,start,end);if(!listed)return trip;
+  return {...trip,road,about:true,seconds:mode==='bicycle'?trip.track.length/17*3.6:trip.seconds*1.2}
 }
 export function streetURL(track,m){
   const [x,y]=track.at(m);

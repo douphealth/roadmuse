@@ -59,7 +59,7 @@ export async function begin(trip){
   $('#planner').hidden=true;ride.hidden=false;ride.dataset.view=view;document.body.style.overflow='hidden';scrollTo(0,0);
   arrival.hidden=true;intro.hidden=false;intro.classList.remove('gone');intro.style.backgroundImage='';$('#introCredit').replaceChildren();
   $('#rideName').textContent=title;$('#roadName').textContent=profiles[mode].name;$('#introName').textContent=title;
-  $('#introFacts').replaceChildren(...[km(track.length),trip.seconds?time(trip.seconds):'',profiles[mode].name].filter(Boolean).map(t=>node('span',{},t)));
+  $('#introFacts').replaceChildren(...[km(track.length),trip.seconds?(trip.about?'about ':'')+time(trip.seconds):'',profiles[mode].name].filter(Boolean).map(t=>node('span',{},t)));
   $('#full').hidden=!document.fullscreenEnabled;$('#sound').hidden=typeof AudioContext==='undefined';
   const wait=(text,part)=>{$('#introText').textContent=text;if(part!=null)$('#introBar').style.setProperty('--part',part)};wait('Reading the road',.04);
 
@@ -87,7 +87,7 @@ export async function begin(trip){
   function arrive(){
     if(!arrival.hidden)return;playing=false;lift=0;
     $('#arrival').textContent=trip.dest||title;
-    $('#summary').textContent=[km(track.length),profiles[mode].name,trip.seconds?time(trip.seconds)+' in real life':''].filter(Boolean).join(' · ');
+    $('#summary').textContent=[km(track.length),profiles[mode].name,trip.seconds?(trip.about?'about ':'')+time(trip.seconds)+' in real life':''].filter(Boolean).join(' · ');
     guide?.arrival?.($('#arrivalGuide'));arrival.hidden=false;controls()
   }
   function setView(v){
@@ -164,7 +164,7 @@ export async function begin(trip){
     $('#sources').replaceChildren(...[...ofPhoto,...ofWorld].map(c=>node('li',{},word(c))))
   };
   const jobs={
-    facts:(trip.local?Promise.resolve(null):roadFacts(track,mode,signal)).then(f=>{if(dead)return;facts=f;strip.facts(f);mph=['US','GB'].includes(f?.country);$('#speed small').textContent=mph?'mph':'km/h';drive.facts?.(f);if(f?.heights){const up=strip.climb();if(up>30)$('#introFacts').append(node('span',{},Math.round(up/10)*10+' m of climbing'))}return f}).catch(()=>null)
+    facts:(trip.local?Promise.resolve(null):roadFacts(track,trip.road||mode,signal)).then(f=>{if(dead)return;facts=f;strip.facts(f);mph=['US','GB'].includes(f?.country);$('#speed small').textContent=mph?'mph':'km/h';drive.facts?.(f);if(f?.heights){const up=strip.climb();if(up>30)$('#introFacts').append(node('span',{},Math.round(up/10)*10+' m of climbing'))}return f}).catch(()=>null)
   };
   /* a road that has real photographs from the start is shown with them, unless the person has chosen a view */
   const begun=list=>{if(picked||view==='real'||S().m>300||!list?.length)return;const near=list.filter(c=>c.from<400).reduce((s,c)=>s+Math.min(c.to,3000)-c.from,0);const all=list.reduce((s,c)=>s+c.to-c.from,0);if(near>1500||all>track.length*.5){view='real';ride.dataset.view='real';controls()}};
@@ -192,7 +192,7 @@ export async function begin(trip){
   tap('#save',()=>{
     if(saveID)return toast('Saved on this device. You find it under Saved routes.');
     const id=Date.now().toString(36);
-    if(saveList([{id,title,source:trip.source,demo:trip.demo,imported:trip.imported,dest:trip.dest,mode,seconds:trip.seconds,points:track.coords,turns:track.turns,length:track.length},...saved()])){saveID=id;controls();toast('Route saved on this device.')}
+    if(saveList([{id,title,source:trip.source,demo:trip.demo,imported:trip.imported,dest:trip.dest,mode,road:trip.road,about:trip.about,seconds:trip.seconds,points:track.coords,turns:track.turns,length:track.length},...saved()])){saveID=id;controls();toast('Route saved on this device.')}
   });
   tap('#sound',async()=>{
     if(sound){(sound.close||sound.dispose)?.call(sound);sound=null}
