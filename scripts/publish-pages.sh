@@ -13,8 +13,8 @@ test -s dist/index.html
 if git ls-tree -r HEAD:dist | grep -E '^(120000|160000)|[[:space:]/](\.env|\.git|\.nojekyll|version\.json)([./]|$)'; then
   echo "Unexpected link, submodule or reserved file in dist." >&2; exit 1
 fi
-node --test tests/roadmuse.test.mjs
-for module in dist/*.mjs; do node --check "$module"; done
+node --test tests/*.test.mjs
+for module in dist/*.mjs dist/*/*.mjs; do node --check "$module"; done
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export GIT_INDEX_FILE="$tmp/pages.index"
