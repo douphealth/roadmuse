@@ -113,9 +113,18 @@ async function demo(){
 }
 $('#demo').onclick=demo;
 $('#explore').onclick=()=>{
-  cancel();const el=dialog('Explore drives');el.append(node('p',{},'Choose a route, then pick your vehicle.'));
-  for(const trip of trips)el.append(item(trip[0],trip[1].name.split(',')[0]+' to '+trip[2].name.split(',')[0],()=>{close();setTrip(trip);$('#start').focus()},'Route'));
-  el.append(item('Monaco circuit','Play the bundled track now',demo,'Play'))
+  cancel();const el=dialog('Explore drives',true);
+  const show=only=>{
+    grid.replaceChildren(...trips.filter(t=>!only||t[3].photos).map(trip=>{
+      const m=trip[3],b=node('button',{type:'button',className:'drive',onclick:()=>{close();setTrip(trip);$('#start').focus()}});
+      b.append(node('img',{src:'assets/drives/'+m.id+'.webp',alt:'',width:480,height:270,loading:'lazy',onerror(){this.remove()}}),node('span',{className:'drive-text'},node('strong',{},trip[0]),node('small',{},m.where),node('span',{},m.note),...(m.photos?[node('em',{},m.photos>97?'Real photos all the way':'Real photos on '+m.photos+'% of the road')]:[])));return b
+    }));all.setAttribute('aria-pressed',String(!only));real.setAttribute('aria-pressed',String(only))
+  };
+  const grid=node('div',{className:'drives'}),real=node('button',{type:'button',onclick:()=>show(true)},'With real photos'),all=node('button',{type:'button',onclick:()=>show(false)},'All drives');
+  el.append(node('p',{},'Real roads worth knowing before you go. Choose one, then your vehicle.'),node('div',{className:'which',role:'group'},all,real),grid,item('Monaco circuit','A bundled track, works without a connection to the route service',demo,'Play'));show(false);
+  /* the licences of the small pictures ask for the name of who took them */
+  const deed=l=>{const m=l.match(/^CC (BY(?:-SA)?) ([0-9][.][0-9])(?: ([a-z]{2}))?$/i),u=m?'https://creativecommons.org/licenses/'+m[1].toLowerCase()+'/'+m[2]+'/'+(m[3]?m[3].toLowerCase()+'/':''):/^CC0/.test(l)?'https://creativecommons.org/publicdomain/zero/1.0/':/Licence Ouverte/.test(l)?'https://www.etalab.gouv.fr/licence-ouverte-open-licence/':'';return u?node('a',{href:u,target:'_blank',rel:'noopener'},l):l};
+  const who=node('details',{className:'by'},node('summary',{},'Who took these pictures'));who.ontoggle=async()=>{if(!who.open||who.childElementCount>1)return;const l=await fetch('assets/drives/credits.json').then(r=>r.json()).catch(()=>[]),name=new Map(trips.map(t=>[t[3].id,t[0]])),p=node('p');for(const c of l)if(name.has(c.id)){if(p.childNodes.length)p.append(' · ');p.append(name.get(c.id)+': ',node('a',{href:c.page,target:'_blank',rel:'noopener'},c.author),', ',deed(c.licence),' ('+c.source+', cropped)')}who.append(p)};el.append(who)
 };
 function openSaved(){
   cancel();const el=dialog('Saved routes'),list=saved();
@@ -149,6 +158,7 @@ $('#file').onchange=async e=>{
       const dataObj=JSON.parse(data),obj=dataObj.type==='FeatureCollection'&&dataObj.features.length===1?dataObj.features[0]:dataObj;
       const shape=obj.geometry||obj;if(shape.type!=='LineString')throw Error('Select one GeoJSON LineString.');pts=shape.coordinates
     }
-    await launch({title:f.name.replace(/\.[^.]+$/,''),dest:'End of track',track:new Path(pts),source:'Imported track',imported:true})
+    const data3={title:f.name.replace(/\.[^.]+$/,''),dest:'End of track',track:new Path(pts),source:'Imported track',imported:true};
+    const ask=dialog('Your track is ready');ask.append(node('p',{},'The real landscape has to be fetched for the area of your track, so the map and photo services will see which area that is. The simple view keeps everything on this device.'),button('Show the real landscape',()=>launch(data3).catch(e=>status(e.message)),'primary','Mountain'),button('Simple view',()=>launch({...data3,local:true}).catch(e=>status(e.message)),'btn wide-btn'))
   }catch(e){status('Import failed. '+(e instanceof SyntaxError?'Select a valid GPX or GeoJSON file.':e.message))}
 }
