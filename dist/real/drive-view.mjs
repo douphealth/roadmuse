@@ -6,7 +6,8 @@
 import {delta,rad,clamp} from '../geo.mjs';
 import {GW,GH,directions,modelInverse,solve,add} from './depth.mjs';
 const SEE=`precision highp float;uniform float early;
-uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb;uniform vec4 ra,rb;uniform vec4 wa,wb;uniform vec2 pt;uniform vec3 ga,gb;uniform float mixv,fade,up;uniform vec2 fov;uniform mat3 cam;
+uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb;uniform vec4 ra,rb;uniform vec4 wa,wb;uniform vec2 pt;uniform vec3 ga,gb;uniform float mixv,fade,up,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
+uniform vec2 fov;uniform mat3 cam;
 const float PI=3.14159265;
 /* a place, seen from the eye -> the same place in the frame of a camera. r = [right, ahead, turn, has sharp middle], p = looks up by */
 vec3 own(vec4 r,float p,vec3 X){vec3 d=X-vec3(r.x,up,r.y);float c=cos(r.z),s=sin(r.z);d=vec3(c*d.x+s*d.z,d.y,-s*d.x+c*d.z);c=cos(p);s=sin(p);return vec3(d.x,c*d.y-s*d.z,s*d.y+c*d.z);}
@@ -14,7 +15,7 @@ vec3 own(vec4 r,float p,vec3 X){vec3 d=X-vec3(r.x,up,r.y);float c=cos(r.z),s=sin
 vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 r,vec4 w,float p,vec3 X){
   vec3 d=own(r,p,X);
   if(f.x<.5){
-    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),free=smoothstep(f.y,f.y+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,f.y)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free); /* below f.y stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
+    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),edge=mix(f.y,f.w,smoothstep(1.7,2.5,abs(a))),free=smoothstep(edge,edge+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,edge+.03)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free);if(e<edge){/* under the car lies road: its own edge goes on for a hand's breadth and then passes into the plain colour of the road ahead */float q=edge-e,k=.03+.2*smoothstep(0.,.3,q),side=abs(sin(a))*length(d.xz),c0=fract(.5+f.z);vec3 far=vec3(0.);for(int i=-3;i<4;i++){float o=float(i)/3.;far+=texture2D(t,vec2(fract(c0+o*.028),u.y-.012*abs(o))).rgb;if(i!=0)col.rgb+=texture2D(t,vec2(fract(u.x+k*o),u.y)).rgb;}col.rgb=mix(col.rgb,far,smoothstep(-.01,.06,q)*(1.-smoothstep(1.8,3.6,side)))/7.;} /* f.y ahead, f.w behind: below that stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
     if(r.w>.5){vec2 q=vec2(fract(u.x-w.x),u.y-w.y)/w.zw;float rim=.022/w.z,k=smoothstep(0.,rim,q.x)*(1.-smoothstep(1.-rim,1.,q.x))*smoothstep(0.,.02,q.y)*(1.-smoothstep(.98,1.,q.y));if(k>0.)col.rgb=mix(col.rgb,texture2D(h,q).rgb,k*(r.w-.5)*2.);}
     return col;}
   if(d.z<.25)return vec4(0.);
@@ -22,7 +23,7 @@ vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 r,vec4 w,float p,vec3 X){
   return vec4(texture2D(t,vec2(q.x*.5+.5,.5-q.y*.5)).rgb,k);
 }
 uniform sampler2D tc;uniform vec4 fc,rc;uniform vec3 gc;uniform float third;
-vec4 both(vec3 X,float seenA){vec4 a=see(ta,ha,fa,ra,wa,pt.x,X),b=see(tb,hb,fb,rb,wb,pt.y,X);a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=mix(1.,1.-mixv,fa.x<.5?b.a:1.)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,vec4(rc.xyz,0.),wa,0.,X);float kc=hole*c.a;a.rgb=mix(a.rgb*ka+b.rgb*kb,c.rgb*gc,kc)/max(mix(ka+kb,1.,kc),1e-4);ka=max(ka+kb,kc);kb=0.;return vec4(a.rgb,1.);}
+vec4 both(vec3 X,float seenA){vec4 a=see(ta,ha,fa,ra,wa,pt.x,X),b=see(tb,hb,fb,rb,wb,pt.y,X);if(fa.x<.5&&fb.x<.5){/* near the one camera its own picture shows the hidden road well enough, unless a wall stands there */float wall=smoothstep(-1.5,-.6,X.y);a.a=mix(a.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-rb.xy))));b.a=mix(b.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-ra.xy))));}a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=mix(1.,1.-mixv,fa.x<.5?b.a:1.)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,vec4(rc.xyz,0.),wa,0.,X);float qa=ka+a.a*.3*hole,qb=kb+b.a*.3*hole;return vec4(mix((a.rgb*qa+b.rgb*qb)/max(qa+qb,1e-4),c.rgb*gc,hole*smoothstep(.02,.9,c.a)),1.);}
   if(ka+kb<.05){ka+=a.a*.3;kb+=b.a*.3;}return vec4((a.rgb*ka+b.rgb*kb)/max(ka+kb,1e-4),ka+kb);}
 vec4 out4(vec3 col,vec2 v){vec2 q=v*vec2(.82,.9);return vec4(col*(1.-.13*dot(q,q))*fade,1.);}
 `;
@@ -49,11 +50,11 @@ const FS2='#extension GL_OES_standard_derivatives : enable\n'+SEE+`varying vec3 
   float open=smoothstep(.6,.95,air);fine=max(fine,open); /* the empty sky may be stretched as one likes: nobody sees it */
   vec4 c=both(X,mix(1.,fine,early));
   /* a skin between something near and what lies far behind it is not a surface: there one sees the distance, as the second picture shows it */
-  float skin=(1.-smoothstep(.008,.03,abs(dot(n,a))))*early;if(skin>0.){vec4 b=see(tb,hb,fb,rb,wb,pt.y,o*150.);c.rgb=mix(c.rgb,b.rgb*gb,skin*smoothstep(.1,.5,b.a));}
+  float skin=(1.-smoothstep(.008,.03,abs(dot(n,a))))*early*(1.-open);if(skin>0.){vec4 b=see(tb,hb,fb,rb,wb,pt.y,o*150.);c.rgb=mix(c.rgb,b.rgb*gb,skin*smoothstep(.1,.5,b.a));}
   vec3 e=X*cam;vec2 v=e.xy/fov/max(e.z,.01);if(c.a<.02||fa.x>.5&&c.a<.3)discard;gl_FragColor=out4(c.rgb,v);}`;
 const ONE=[1,1,1];
 const smooth=(x,a,b)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x)};
-const NAMES=['ta','tb','ha','hb','fa','fb','ra','rb','wa','wb','pt','mixv','fade','up','fov','cam','high','deep','early','ga','gb','tc','fc','rc','gc','third'];
+const NAMES=['ta','tb','ha','hb','fa','fb','ra','rb','wa','wb','pt','mixv','fade','up','fov','cam','high','deep','early','ga','gb','tc','fc','rc','gc','third','apart'];
 export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahead,drop=0,data='auto'}={}){
   const gl=canvas.getContext('webgl',{alpha:false,antialias:false,depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false});if(!gl)return null;
   const max=gl.getParameter(gl.MAX_TEXTURE_SIZE),phone=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<800;
@@ -152,7 +153,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
 
   function set(u,n,e,base,at){
     const o=e.o,m=mount(o),L=lens(e);gl.activeTexture(gl.TEXTURE0+base);gl.bindTexture(gl.TEXTURE_2D,e.tex||blank);gl.activeTexture(gl.TEXTURE2+base);gl.bindTexture(gl.TEXTURE_2D,e.hd||blank);
-    gl.uniform4f(u['f'+n],o.pano?0:1,o.pano?street.hood(o):L.tw,o.pano?(o.spin||0)/360:L.th,L.h);gl.uniform3fv(u['g'+n],e.gain||ONE);gl.uniform4f(u['r'+n],at[0],at[1],at[2]-m.yaw0,e.hd?.5+Math.max(.001,e.hdIn)*.5:0);gl.uniform4fv(u['w'+n],e.hdBox||[0,0,1,1])}
+    gl.uniform4f(u['f'+n],o.pano?0:1,o.pano?street.hood(o):L.tw,o.pano?(o.spin||0)/360:L.th,o.pano?street.hood(o,true):L.h);gl.uniform3fv(u['g'+n],e.gain||ONE);gl.uniform4f(u['r'+n],at[0],at[1],at[2]-m.yaw0,e.hd?.5+Math.max(.001,e.hdIn)*.5:0);gl.uniform4fv(u['w'+n],e.hdBox||[0,0,1,1])}
   const mat=(yaw,pitch,roll)=>{const c=Math.cos(yaw),s=Math.sin(yaw),q=Math.cos(pitch),p=Math.sin(pitch),r=Math.cos(roll),t=Math.sin(roll);
     /* columns: where right, up and ahead of the picture point to. Clockwise roll: the head leans to the right */
     const X=[c,0,-s],Y=[-s*p,q,-c*p],Z=[s*q,p,c*q];return [0,1,2].map(i=>X[i]*r-Y[i]*t).concat([0,1,2].map(i=>X[i]*t+Y[i]*r),Z)};
@@ -208,7 +209,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
       const quiet=(p,z,turn)=>calm?[p[0]*(1-calm),p[1]*(1-calm)+z*calm,p[2]*(1-calm)+turn*calm]:p,ahead1=Math.min(L0,12)*.45,atA=quiet(seen(0,0,e),-t*ahead1,0),atB=A===B?atA:quiet(seen(X,Z,e-psi),(1-t)*ahead1,0);api.last3={psi,e,X,Z,drift:dr,q:s?.quality,side:s?.side};
       /* where the picture before stood, seen from here */
       let C3=null,at3=null;if(A!==B&&A.o.pano&&!calm){const c=near(-1),e3=c&&store.get(c.id);if(e3?.ready&&c.pano&&A.o.m-c.m<30){const g3=way(c,A.o),s3=shapes.get(c.id+'|'+A.o.id),p3=g3.turn+(s3?.yaw||0),d3=s3?.drift||0,x3=g3.x*Math.cos(d3)+g3.z*Math.sin(d3),z3=g3.z*Math.cos(d3)-g3.x*Math.sin(d3);C3=e3;e3.used=tick;at3=seen(-x3*Math.cos(p3)+z3*Math.sin(p3),-x3*Math.sin(p3)-z3*Math.cos(p3),e+p3)}}
-      const common=u=>{gl.uniform1f(u.third,0);if(C3){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,C3.tex);gl.uniform4f(u.fc,0,street.hood(C3.o),(C3.o.spin||0)/360,0);gl.uniform4f(u.rc,at3[0],at3[1],at3[2],0);gl.uniform3fv(u.gc,C3.gain||A.gain||ONE)}gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.fade,1);gl.uniform1f(u.up,drop);
+      const common=u=>{gl.uniform1f(u.third,0);if(C3){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,C3.tex);gl.uniform4f(u.fc,0,street.hood(C3.o),(C3.o.spin||0)/360,street.hood(C3.o,true));gl.uniform4f(u.rc,at3[0],at3[1],at3[2],0);gl.uniform3fv(u.gc,C3.gain||A.gain||ONE)}gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.apart,Math.max(smooth(calm,0,.3),smooth(wide,12,17)));gl.uniform1f(u.fade,1);gl.uniform1f(u.up,drop);
         /* what the compass did not know is shared: at A picture A stands as it was taken, at B picture B */
         gl.uniform2f(u.pt,-lean*t,lean*(1-t));gl.uniform1f(u.early,Math.min(1,Math.max(0,t)*5));set(u,'a',A,0,atA);set(u,'b',B,1,atB)};
       gl.useProgram(flatP.p);common(flatP.u);gl.uniform1f(flatP.u.high,high);gl.disable(gl.DEPTH_TEST);
