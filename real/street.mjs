@@ -172,7 +172,7 @@ export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,kar
       const c=await credits.get(o.seq);return {...(c||{source:'Panoramax',author:'Panoramax contributor',licence:'open licence',licenceUrl:null}),page:'https://api.panoramax.xyz/#focus=pic&pic='+o.id,date:o.date}
     },
     /* how far down one may look before the camera car itself comes into the picture (radians) */
-    hood:o=>seqs.get(o.seq)?.[Math.abs(o.spin||0)>90?'back':'hood']??(Math.abs(o.spin||0)>60?HOOD+.045:HOOD), /* the camera stands over the front of the car: towards the back one sees more of the roof */
+    hood:(o,behind=false)=>{const turn=Math.abs(o.spin||0),t=behind?180-turn:turn;return seqs.get(o.seq)?.[t>90?'back':'hood']??(t>60?HOOD+.045:HOOD)}, /* the camera stands over the front of the car: towards the back one sees more of the roof */
     /* part of the picture's height, at the bottom, where the dashboard of the camera car stands: it is cut away */
     crop:o=>seqs.get(o.seq)?.crop||0,
     /* a series whose directions are not reliable: whole pictures and short fades, nothing is bent */
