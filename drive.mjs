@@ -57,7 +57,7 @@ export function createDrive(trip,{facts=null,road=null,calm=false,left=false,sta
   const mode=trip.mode in VEHICLES?trip.mode:'auto',track=trip.track,L=track.length;let P=plan(track,mode,{facts,left}),V=P.V;
   const bike=mode!=='auto',cycle=mode==='bicycle';
   const roll=new Spring(bike?.9:1.25,bike?1:.62),pitch=new Spring(1.35,.55),heave=new Spring(1.6,.45),yaw=new Follow(2.6),tilt=new Follow(2.2),side=new Follow(3.2),steady=new Follow(1.5),wheel=new Follow(7),flow=new Follow(7),swing=new Follow(3),grade=new Follow(1.6),fast=new Follow(3);
-  let a=0,phase=0,shift=0,gear=1,rpm=850,manual=false,input={gas:0,brake:0,steer:0},t=0,spin=0,crank=0,bump=0,vel=0;                                 // vel = the speed kept in mind while paused; state.v = the speed one sees
+  let cap=Infinity,a=0,phase=0,shift=0,gear=1,rpm=850,manual=false,input={gas:0,brake:0,steer:0},t=0,spin=0,crank=0,bump=0,vel=0;                                 // vel = the speed kept in mind while paused; state.v = the speed one sees
   const s={m:clamp(start,0,L),v:0,kmh:0,a:0,ay:0,wheel:0,steer:0,gear:1,gearName:'1',rpm:850,throttle:0,brake:0,grade:0,heading:0,rate:1,playing:false,manual:false,calm,finished:false,cut:true,surface:'paved',ground:1,tunnel:false,bridge:false,limit:0,seconds:0,left:P.seconds,lean:0,spin:0,crank:0,cadence:0,pedalling:false,street:'',
     pose:{heading:0,pitch:0,bank:0},body:{roll:0,pitch:0,heave:0},head:{x:0,y:0,z:0,yaw:0,pitch:0,roll:0}};
   const settle=()=>{roll.set(0);pitch.set(0);heave.set(0);yaw.set(0);tilt.set(0);side.set(0);steady.set(0);a=0;grade.set(P.at(P.grade,s.m))};
@@ -68,10 +68,15 @@ export function createDrive(trip,{facts=null,road=null,calm=false,left=false,sta
   settle();
   const api={state:s,plan:P,vehicle:V,
     play(){if(s.finished)api.seek(0);s.playing=true},pause(){s.playing=false},toggle(){s.playing?api.pause():api.play();return s.playing},
-    rate(r){s.rate=clamp(r,.25,8);return s.rate},calm(on){s.calm=!!on},
+    rate(r){s.rate=clamp(r,.25,8);return s.rate},
+    /* metres of road for each second one would drive here if nothing held one up */
+    get wish(){return P.at(P.speed,s.m)*s.rate},
+    /* no faster than x metres of road for each second, because what one sees is not there yet. It is reached gently, as with the foot off the pedal */
+    hold(x){cap=x>0?x:Infinity},calm(on){s.calm=!!on},
     /* "you drive": gas and brake 0..1 from keys or touch; steering follows the road */
     drive(on){manual=s.manual=!!on;input={gas:0,brake:0}},input(i){Object.assign(input,i)},
-    seek(m){s.m=clamp(m,0,L);s.finished=false;s.cut=true;vel=s.m<2?0:P.at(P.speed,s.m)*.92;s.v=s.playing?vel:0;s.kmh=s.v*3.6;s.seconds=P.at(P.clock,s.m);settle();here(s.m)},
+    /* soft: it sets off slowly at the new place */
+    seek(m,soft=false){s.m=clamp(m,0,L);s.finished=false;s.cut=true;vel=s.m<2?0:P.at(P.speed,s.m)*.92;if(soft)vel=Math.min(vel,3.2);s.v=s.playing?vel:0;s.kmh=s.v*3.6;s.seconds=P.at(P.clock,s.m);settle();here(s.m)},
     facts(f){P=api.plan=plan(track,mode,{facts:f,left});V=P.V},
     step(dt){
       dt=clamp(dt,0,.1);s.cut=false;const run=flow.to(s.playing?1:0,dt),calmK=s.calm?.28:1,live=run>.02?run:0;t+=dt*live;
@@ -84,8 +89,9 @@ export function createDrive(trip,{facts=null,road=null,calm=false,left=false,sta
           const stop=v*v/(2*Math.max(1,L-s.m-1));if(stop>1.2)want=Math.min(want,-stop);aim=v+want
         }else{
           aim=P.at(P.speed,s.m+v*.55+.9);want=(aim-v)*1.35;
-          const far=P.at(P.speed,s.m+v*1.6+2);if(far<v-1)want=Math.min(want,(far-v)*.62)               // foot off early, long before the bend
+          const far=P.at(P.speed,s.m+v*1.6+2);if(far<v-1)want=Math.min(want,(far-v)*.62);              // foot off early, long before the bend
         }
+        if(cap<Infinity){const slow=Math.max(V.minimum*.8,cap/s.rate);want=Math.min(want,clamp((slow-v)*.7,-V.brake*.55,V.gain))}
         want=clamp(want,-V.brake*(manual?2.2:1.45),V.gain*1.3);
         const J=V.jerk*(manual?2.6:1)*(want<a?1.45:1)*dt;a+=clamp(want-a,-J,J);
         if(v<1.2&&!manual&&s.m<L-3&&a<.35)a=mix(a,.35+V.gain*.3,.05);

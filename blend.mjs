@@ -13,6 +13,6 @@ export function makeVeil(renderer){
 /* the light in the vehicle while a photograph taken by day is outside */
 export const PHOTO_LIGHT={dir:new Vector3(-.35,.8,-.48).normalize(),color:new Color(1,.95,.86),intensity:2.6,fill:new Color(.62,.72,.86),horizon:new Color(.78,.82,.85)};
 /* does the photograph lead at this metre? It needs good cover to begin and lets go only when the cover is really poor, so that it does not flicker */
-export function chooser(real){let on=false;return m=>{const q=Number(real?.available?.(m))||0;on=q>(on?.25:.5);return on}}
+export function chooser(real){let on=false;return m=>{const q=Number(real?.available?.(m))||0;on=q>(on?.25:.36);return on}}
 /* metres to the next stretch with photographs, or null */
 export const nextPhotos=(cover,m)=>{const c=(cover||[]).find(c=>c.to>m&&c.quality!==0);return c?Math.max(0,c.from-m):null};

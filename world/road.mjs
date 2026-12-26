@@ -35,12 +35,12 @@ export class Road{
     const st=this.style;
     this.mat=hazed(new MeshStandardMaterial({color:0xffffff,roughness:.93,metalness:0,envMapIntensity:.22,transparent:true}),shared,{pull:1,
       vert:'attribute vec4 aR;varying vec4 vR;varying vec2 vUvR;attribute vec3 aV;varying vec3 vV;varying float vTun;attribute float aT;',begin:'vR=aR;vUvR=uv;vV=aV;vTun=aT;',
-      pars:`varying vec4 vR;varying vec2 vUvR;varying vec3 vV;varying float vTun;uniform sampler2D tAsp;uniform sampler2D tDet;uniform vec4 uLine;uniform float uSolid;
+      pars:`varying vec4 vR;varying vec2 vUvR;varying vec3 vV;varying float vTun;uniform sampler2D tAsp;uniform sampler2D tDet;uniform vec4 uLine;uniform float uSolid;uniform vec4 uPass;
         float line(float x,float c,float w){float d=abs(x-c),a=fwidth(x)*.8;return (1.-smoothstep(w*.5-a,w*.5+a,d))*min(1.,w/(a*2.));}
         float gRough,gLamp;`,
       map:`
         float u=vUvR.x,v=vUvR.y,hw=vR.x,au=abs(u);vec2 p=vec2(u,v);float dist=length(vRel);
-        vec4 a1=texture2D(tAsp,p*.62),a2=texture2D(tAsp,p*.071+.3),a3=texture2D(tAsp,p*.0113+.6);
+        vec4 a1=mix(texture2D(tAsp,p*.62),texture2D(tAsp,p*.62,6.),uPass.x),a2=texture2D(tAsp,p*.071+.3),a3=texture2D(tAsp,p*.0113+.6);
         float nearF=1.-smoothstep(12.,46.,dist);
         float tone=vR.y;vec3 col=vec3(tone)*vec3(1.03,1.,.95);
         // repairs: rectangles of newer, darker asphalt with a tar joint round them
@@ -56,7 +56,7 @@ export class Road{
         col=mix(col,mix(col,verge,.55),dirt*.75);
         // paint
         float worn=.42+.58*smoothstep(.28,.60,a2.b*.5+a1.r*.3+a3.b*.2),dashL=uLine.z+uLine.w,ds=mod(v,dashL),fw=fwidth(v)*.7;
-        float dash=smoothstep(-fw,fw,ds)*(1.-smoothstep(uLine.z-fw,uLine.z+fw,ds));dash=mix(dash,uLine.z/dashL,smoothstep(.35,1.2,fw/uLine.z));
+        float dash=smoothstep(-fw,fw,ds)*(1.-smoothstep(uLine.z-fw,uLine.z+fw,ds));dash=mix(dash,uLine.z/dashL,max(uPass.y,smoothstep(.35,1.2,fw/uLine.z)));
         float solid=max(uSolid,vR.w);vec3 white=vec3(.78,.78,.75),yellow=vec3(.76,.50,.07);float paint=0.;vec3 pc=white;
         if(vR.z>.5){float c;if(uSolid>.5)c=max(line(u,.12,.11),line(u,-.12,.11));else c=line(u,0.,.13)*mix(dash,1.,solid);paint=c;pc=mix(white,yellow,uLine.x);}
         float e=line(au,hw-.24,.12)*uLine.y*step(2.45,hw);if(e>paint){paint=e;pc=white;}
@@ -69,8 +69,9 @@ export class Road{
       rough:'roughnessFactor=gRough;',
       norm:`{vec2 g=vec2(dFdx(a1.r),dFdy(a1.r))*nearF;normal=normalize(normal+vec3(-g*.55,0.));}`,
       end:`{float lampz=.5+.5*cos(v*.6283);outgoingLight=mix(outgoingLight,diffuseColor.rgb*(vec3(1.,.80,.52)*(.42+.75*pow(lampz,3.))+.05),gLamp);}`});
-    this.mat.userData.u={tAsp:{value:asphalt},tDet:{value:tex.det},uLine:{value:new Float32Array([st.centre,st.edge,st.dash,st.gap])},uSolid:{value:st.solid}};
+    this.mat.userData.u={tAsp:{value:asphalt},tDet:{value:tex.det},uLine:{value:new Float32Array([st.centre,st.edge,st.dash,st.gap])},uSolid:{value:st.solid},uPass:{value:new Float32Array(4)}};this.dashes=st.dash+st.gap;
     this.steel=hazed(new MeshStandardMaterial({color:0xa9adae,roughness:.42,metalness:.75,envMapIntensity:.9}),shared,{pull:.8});
+    this.steel2=this.steel.clone();this.steel2.side=DoubleSide;hazed(this.steel2,shared,{pull:.8}); /* rails, seen from both sides. Made here, so that it is ready before one drives off */
     this.stone=hazed(new MeshStandardMaterial({color:0xffffff,roughness:.95,side:DoubleSide}),shared,{pull:.8,
       vert:'attribute vec3 aC;varying vec3 vC;varying vec2 vS;',begin:'vC=aC;vS=uv;',
       pars:'varying vec3 vC;varying vec2 vS;uniform sampler2D tDet;uniform sampler2D tNor;',
@@ -129,7 +130,7 @@ export class Road{
       for(const [a,b] of runs(k=>free(k)&&D[k]<-(med?1.5:2.3)&&W[k]>3.4,5,7)){const wall=med?hash(i0+a,s)<.8:hash(i0+a,s)<.22;wall?this.wall(g,m,a,b,s,.55,k=>(med?.80:.62)*smooth(-.6,1.6,Math.min(k-a,b-k)),.42,wallC,ox,oz):this.rail(g,m,a,b,s,posts,ox,oz)}
       for(const [a,b] of runs(k=>free(k)&&D[k]>2.6,6,5))this.wall(g,m,a,b,s,.95,k=>wallHigh(D[k],i0+k,s)*smooth(-1,4,Math.min(k-a,b-k)),.5,wallC.map(v=>v*.92),ox,oz)
     }
-    if(posts.length){const im=new InstancedMesh(this.postG,this.steel,posts.length);posts.forEach((p,i)=>im.setMatrixAt(i,p));im.castShadow=true;g.add(im)}
+    if(posts.length){const im=new InstancedMesh(this.postG,this.steel,posts.length);posts.forEach((p,i)=>im.setMatrixAt(i,p));im.castShadow=true;im.visible=!this.fast;g.add(im)}
     this.spans(g,m,ox,oz,wallC);
     g.position.set(ox,0,oz);this.root.add(g);
     this.parts.set(c,{g,mouths:this.mouths,dispose:()=>{this.root.remove(g);g.traverse(o=>{if(o.geometry&&o.geometry!==this.postG)o.geometry.dispose();o.dispose?.()})}})
@@ -150,7 +151,7 @@ export class Road{
     for(let k=a;k<=b;k++){const i=m.i0+k,[nx,nz]=this.side(i),d=m.W[k]/2+.62,sink=smooth(0,3,Math.min(k-a,b-k))*.5-.5;
       rows.push(prof.map(([o,h])=>{const t=(d-o)*s;return [m.X[k]+nx*t-ox,m.Y[k]+h+sink-.02,m.Z[k]+nz*t-oz]}));
       if((i&1)===0){const t=(d+.09)*s;q.setFromEuler(e.set(0,-this.H[i],0));posts.push(M.compose(new Vector3(m.X[k]+nx*t-ox,m.Y[k]+.27+sink,m.Z[k]+nz*t-oz),q,new Vector3(1,1,1)).clone())}}
-    if(rows.length>1){const r=this.strip(g,this.steel,rows,(k,q)=>[k,q]);r.material=this.steel2||=(()=>{const c=this.steel.clone();c.side=DoubleSide;hazed(c,this.shared,{pull:.8});return c})()}
+    if(rows.length>1){const r=this.strip(g,this.steel,rows,(k,q)=>[k,q]);r.material=this.steel2}
   }
   spans(g,m,ox,oz,wallC){                                                    // tunnels and bridges inside this piece
     const n=m.X.length;
@@ -189,5 +190,7 @@ export class Road{
     const heading=a+d*f,width=mix(this.W[i],this.W[Math.min(N-1,i+1)],f),wide=width>=4.4,off=mode==='bicycle'?Math.max(.4,width/2-.75):mode==='motor_scooter'?width*.27:wide?Math.min(width*.25,width/2-1.05):Math.max(0,width/2-1.6)*.4,lane=(this.left?-1:1)*off,ti=clamp(bend*2.1,-.055,.055);
     return {x:x+Math.cos(heading)*lane,y:y-lane*ti-Math.abs(lane)*.012,z:z+Math.sin(heading)*lane,cx:x,cy:y,cz:z,heading,pitch:Math.atan(slope),grade:slope,bank:ti,width,lane,curve:bend,tunnel:!!(this.F[i]&1),bridge:!!(this.F[i]&2)}
   }
+  /* metres driven from one frame to the next: grain, dashes and posts that would seem to stand still or run backwards at this pace give way to their mean */
+  pass(d){const u=this.mat.userData.u.uPass.value,s=(x,a,b)=>{x=Math.min(1,Math.max(0,(x-a)/(b-a)));return x*x*(3-2*x)};u[0]=s(d,.34,.8);u[1]=s(d/this.dashes,.3,.45);const fast=this.fast?d>1.1:d>1.4;if(fast!==!!this.fast){this.fast=fast;for(const p of this.parts.values())p.g.traverse(o=>{if(o.geometry===this.postG)o.visible=!fast})}}
   dispose(){for(const p of this.parts.values())p.dispose();for(const m of [this.mat,this.steel,this.steel2,this.stone,this.tube])m?.dispose();this.postG.dispose()}
 }

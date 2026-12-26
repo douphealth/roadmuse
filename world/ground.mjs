@@ -164,7 +164,7 @@ export class Ground{
   texture(key,bmp,res){
     let e=this.tex.get(key);if(e||!bmp)return e;
     const t=new Texture(bmp);t.flipY=false;t.colorSpace=SRGBColorSpace;t.generateMipmaps=true;t.minFilter=LinearMipmapLinearFilter;t.magFilter=LinearFilter;t.wrapS=t.wrapT=ClampToEdgeWrapping;t.anisotropy=this.aniso;t.needsUpdate=true;t.onUpdate=()=>{bmp.close?.();t.onUpdate=null};
-    e={t,n:0,size:bmp.width};this.tex.set(key,e);return e
+    e={t,n:0,size:bmp.width};this.tex.set(key,e);this.prepare?.(t); /* on the card now, one after the other: four finer tiles that replace a coarse one would otherwise all go there in the same frame */return e
   }
   build(m,now){
     const t=this.tiles.get(m.id);this.pend--;if(!t){if(m.bmp){this.ask({t:'drop',key:m.key});m.bmp.close()}return}

@@ -1,5 +1,5 @@
 // The real world along a route, drawn with WebGL: true relief, real aerial pictures, map data. See HOOKS.md.
-import {WebGLRenderer,SpotLight,Scene,PerspectiveCamera,Group,Vector3,Matrix4,Quaternion,Euler,Color,CustomToneMapping,SRGBColorSpace,PCFShadowMap,Vector4} from './lib/three.mjs';
+import {WebGLRenderer,SpotLight,Scene,PerspectiveCamera,Group,Vector3,Matrix4,Quaternion,Euler,Color,CustomToneMapping,SRGBColorSpace,PCFShadowMap,Vector4,BoxGeometry,Mesh,InstancedMesh} from './lib/three.mjs';
 import {Frame,STEP,CHUNK,LEFT,clamp,mix,smooth,makeCurve} from './world/util.mjs';
 import {byId,BASE_CREDITS,candidates} from './world/sources.mjs';
 import {groundTextures,asphaltTexture,leafAtlas} from './world/paint.mjs';
@@ -53,7 +53,7 @@ export async function createWorld(canvas,trip,opts={}){
   const ask=m=>{if(!dead)(helper&&(m.t==='plant'||m.t==='tufts'||m.t==='town')?helper:worker).postMessage(m)},urls=new Set(),heights=new Map();let hn=0;
   const portA=[0,1,2,3].map(()=>new Vector4()),portB=[0,1,2,3].map(()=>new Vector4());
   const mats={aerial:groundMaterial({...shared,uPortA:{value:portA},uPortB:{value:portB}},tex,false),sat:groundMaterial({...shared,uPortA:{value:portA},uPortB:{value:portB}},tex,true)};
-  const ground=new Ground({frame,root,ask,mats,G:L.G,far:L.far,maxZ:L.maxZ,anisotropy:Math.min(L.aniso,renderer.capabilities.getMaxAnisotropy()),budget:L.budget,shadows:level!=='low'});ground.slots=L.slots;ground.gains={};
+  const ground=new Ground({frame,root,ask,mats,G:L.G,far:L.far,maxZ:L.maxZ,anisotropy:Math.min(L.aniso,renderer.capabilities.getMaxAnisotropy()),budget:L.budget,shadows:level!=='low'});ground.slots=L.slots;ground.gains={};ground.prepare=t=>{if(!loading)renderer.initTexture(t)};
   const road=new Road({root,shared,asphalt,tex,curve,frame,facts,quality:level,left});road.groundY=(x,z)=>ground.height(x,z);
   const flora=new Flora({root,shared,leaves,renderer,quality:level,ask,frame}),houses=new Houses({root,shared,tex,ask,frame,reach:L.towns});
   const vehicle=makeVehicle(mode,shared);root.add(vehicle.group);
@@ -150,7 +150,9 @@ export async function createWorld(canvas,trip,opts={}){
     const r=L.shadowR,t=2*r/L.shadow,s=sky.sun;v2.copy(p).addScaledVector(dir,r*.62).sub(off);s.position.copy(v2).addScaledVector(sky.dir,260);s.target.position.copy(v2);s.updateMatrixWorld();s.target.updateMatrixWorld();
     M.lookAt(s.position,s.target.position,up).invert();const a=v2.clone().applyMatrix4(M);const dx=Math.round(a.x/t)*t-a.x,dy=Math.round(a.y/t)*t-a.y;const R=new Vector3().setFromMatrixColumn(M.invert(),0),U=new Vector3().setFromMatrixColumn(M,1);s.position.addScaledVector(R,dx).addScaledVector(U,dy);s.target.position.addScaledVector(R,dx).addScaledVector(U,dy);s.target.updateMatrixWorld()
   }
-  let tick=0,clock=0;const dirV=new Vector3();
+  let tick=0,clock=0,passed=null,passing=0;const dirV=new Vector3();
+  /* while photographs cover everything nothing is drawn here, but the land goes on arriving, so that it stands ready when they end */
+  function follow(m,o){if(dead)return;m=clamp(+m||0,0,given.length)+pre;passed=null;if(++tick%45===0||cam.jump){const at=road.at(m,mode);cur.x=at.x;cur.z=at.z;cur.m=m;cur.at=at;cam.at.set(at.x,at.y+1.3,at.z);feed(m,{...o,view:'seat'});cam.jump=false}ground.settle(1,performance.now())}
   function feed(m,o){                                              // choose and fetch: a few times a second is enough
     const now=performance.now(),sp=Math.max(6,o?.speed||10),a=road.at(Math.min(track.length,m+sp*4),mode),b=road.at(Math.min(track.length,m+sp*9+60),mode),e=[{x:cam.at.x,y:cam.at.y,z:cam.at.z,w:1},{x:a.x,y:a.y+2,z:a.z,w:1.15},{x:b.x,y:b.y+2,z:b.z,w:1.6}];
     ground.boost=loading?.72:o?.view==='drone'?1.55:1;camera.getWorldDirection(dirV);const seat=o?.rear||(!o?.view||o.view==='seat')&&!(o?.lift>.3);ground.update(e,camera,now,seat?{x:cur.x,z:cur.z,dx:-Math.sin(cur.at.heading),dz:Math.cos(cur.at.heading)}:null);pieces(m);
@@ -171,11 +173,11 @@ export async function createWorld(canvas,trip,opts={}){
   }
   function render(m,dt=0,o={}){
     if(dead)return;const t0=performance.now();clock+=dt;m=clamp(+m||0,0,given.length)+pre;setTime(o.time??bestT,o.date);
-    const r0=road.at(m,mode);shift(r0.x,r0.z);const at=pose(m,dt,o);lamps(o.lights,at,(o.view||'seat')==='seat');
+    const r0=road.at(m,mode);shift(r0.x,r0.z);const at=pose(m,dt,o);{const d=passed==null?0:Math.abs(m-passed);passed=m;if(d<30)passing+=(d-passing)*.1;road.pass(passing)}lamps(o.lights,at,(o.view||'seat')==='seat');
     sky.u.uHaze.value[2]=cam.at.y;sky.u.uHaze.value[3]=clock;
     if(tick++%6===0||cam.jump){feed(m,o);cam.jump=false}
     if(tick%10===3)sunSees(at);{const k=1-Math.exp(-dt*5);lit.shade+=(lit.to-lit.shade)*k;lit.canopy+=(lit.can-lit.canopy)*k;lit.tunnel=at.tunnel?1:0}
-    ground.settle(ground.live<60?8:3,t0);ground.animate(t0);
+    ground.settle(ground.live<60?8:2,t0);ground.animate(t0);
     for(let i=0;i<4;i++){const p=portList[i];if(!p){portB[i].w=0;continue}portA[i].set(p.x-cam.at.x,p.y-cam.at.y,p.z-cam.at.z,p.half);portB[i].set(Math.sin(p.h),Math.cos(p.h),p.len,1)}
     camera.getWorldDirection(dirV);dirV.y=0;dirV.normalize();shadowAt(o.lift>.4?cam.at:v2.set(at.x,at.y,at.z).clone(),dirV);
     renderer.info.reset();renderer.render(scene,camera);
@@ -204,7 +206,10 @@ export async function createWorld(canvas,trip,opts={}){
     scene,camera,renderer,root,vehicle:vehicle.group,frame,ground,flora,houses,sky,stats,
     road:{at:(m,md)=>{const a=road.at((+m||0)+pre,md||mode);return {...a,x:a.x-off.x,z:a.z-off.z,cx:a.cx-off.x,cz:a.cz-off.z}},left},
     get sun(){return {dir:sky.dir,elevation:sky.el,color:sky.sun.color,intensity:sky.sun.intensity,sky:sky.uLit.value,horizon:sky.u.uHor.value,light:sky.sun,fill:sky.fill,environment:sky.env,night:sky.night,shade:lit.shade,canopy:lit.canopy,tunnel:lit.tunnel||0}},
-    render,ready,resize,
+    render,ready,resize,follow,
+    /* what the first pictures need on the graphics card, for warm.mjs. Houses, walls, rails and tunnels often come only later: they are tried out now */
+    share(on){if(loading)return;ground.slots=on?Math.min(3,L.slots):L.slots;houses.slots=on?1:3},
+    parts(target=null){const g=new BoxGeometry(.01,.01,.01),bare=new BoxGeometry(.01,.01,.01),later=new Group();bare.deleteAttribute('normal');/* houses carry no normals of their own, which makes another program */if(houses.mat)later.add(new Mesh(bare,houses.mat));for(const m of [road.steel,road.steel2,road.stone,road.tube])if(m)later.add(new Mesh(g,m));if(road.steel)later.add(new InstancedMesh(g,road.steel,1));for(const o of later.children){o.castShadow=true;o.frustumCulled=false}later.position.y=-500; /* they stay until the first real picture is drawn: that one makes the programs for their shadows */scene.add(later);return {scene,camera,target,done(){scene.remove(later);g.dispose();bare.dispose()}}},
     seek(m){m=clamp(+m||0,0,given.length)+pre;cam.jump=true;cam.reset=true;cur.m=m;const a=road.at(m,mode);shift(a.x,a.z)},
     quality:setQuality,bestTime:(m=0,date)=>bestTime(clamp(m,0,given.length)+pre,date),get time(){return lastTime?+lastTime.split('|')[0]:bestT},
     credits,source(m){const a=road.at(m==null?cur.m:m+pre,mode),t=ground.sourceAt(a.x,a.z),s=t?byId(t.src):null;return {name:s?s.credit[0]:'',sharpness:t?.res||10,country:s?.country||'',photo:!!s&&s.id!=='sat'}},

@@ -26,6 +26,11 @@ export function snapper(track){
     /* taken before the start or behind the end: it would stand at the wrong metre */
     return best&&(best.m<.5||best.m>track.length-.5)&&best.d>4?null:best}
 }
+/* a picture that looks another way than the road and its neighbours (the car turned round, or its compass was wrong) would throw the view about, or make the ride go backwards for a moment */
+export function straight(run,track){if(!run.pano)return run.items;const I=run.items,E=I.map(o=>o.heading==null?0:delta(track.bearing(o.m,10)-o.heading-(o.spin||0)));
+  return I.filter((o,i)=>{if(Math.abs(E[i])<34)return true;const a=I[i-1],b=I[i+1],look=o=>o.heading+(o.spin||0);if(!a||!b||o.heading==null||Math.abs(E[i])>75)return false;/* in a tight bend the car may look aside, but then it does so between its neighbours */return Math.abs(delta(look(o)-look(a)))<40&&Math.abs(delta(look(b)-look(o)))<40})}
+/* a phone knows its place only to a few metres, but the pictures were taken at an even pace: neighbours put each other right, and the order stays */
+export function even(I){for(let turn=0;turn<2;turn++){const m=I.map((o,i)=>i&&i<I.length-1&&I[i+1].m-I[i-1].m<70?(I[i-1].m+2*o.m+I[i+1].m)/4:o.m);I=I.map((o,i)=>m[i]===o.m?o:{...o,m:m[i],axis:undefined})}return I}
 const FILMS=new URL('../films/',import.meta.url).href;
 const near2=(a,b)=>Math.hypot(delta(b[0]-a[0])*111195*Math.cos(a[1]*Math.PI/180),(b[1]-a[1])*111195);
 export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,karta=true,onCover}={}){
@@ -116,7 +121,7 @@ export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,kar
     const runs=[];
     for(const s of seqs.values()){if(!free&&!s.pano&&!s.own)continue;
       let I=[...s.items.values()].filter(o=>o.pano||(o.heading!=null&&Math.abs(delta(o.heading-track.bearing(o.m,10)))<42)).sort((x,y)=>x.m-y.m);
-      let run=[];const close=()=>{if(run.length>3&&run.at(-1).m-run[0].m>60)runs.push({by:s.by,seq:s.id,sid:s.sid,pano:s.pano,date:s.date,items:run,from:run[0].m,to:run.at(-1).m});spins(runs.at(-1)||{});run=[]};
+      let run=[];const close=()=>{if(run.length>3&&run.at(-1).m-run[0].m>60)runs.push({by:s.by,seq:s.id,sid:s.sid,pano:s.pano,date:s.date,items:run,from:run[0].m,to:run.at(-1).m});const r=runs.at(-1);if(r&&r.items===run){spins(r);const n=straight(r,track);if(n.length>3){r.items=r.pano?n:even(n);r.from=r.items[0].m;r.to=r.items.at(-1).m}}run=[]};
       for(const o of I){const l=run.at(-1);if(l&&o.m-l.m>JOIN)close();if(run.length&&o.m-run.at(-1).m<step)continue;run.push(o)}
       close()
     }
