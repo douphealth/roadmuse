@@ -140,6 +140,8 @@ export function solve(job){
   /* the edge of something near takes a narrow strip of what is behind it along: so a gap opens in the empty sky or the far slope, and the edge itself stays whole */
   for(let turn=0;turn<2;turn++){const M=W.slice();for(let r=1;r<GH-1;r++)for(let x=1;x<GW-1;x++){const i=r*GW+x;if(turn&&!sky[i])continue;let m=W[i];for(const j of [i-1,i+1,i-GW,i+GW])if(!(turn&&sky[j]&&W[j]<.002)&&W[j]>m)m=W[j];if(m>W[i]*1.5)M[i]=m}W=M}
   for(let r=0;r<GH;r++)for(let x=0;x<GW;x++){const i=r*GW+x,e=A.pano?Math.min(1,Math.min(x,GW-1-x)/9,r/4,(GH-1-r)/3):1;if(e<1&&!sky[i])W[i]=W[i]*e+modelInverse(D[i*3],D[i*3+1],D[i*3+2],high)*(1-e)}
+  /* where the camera car hides the ground nothing was seen, so nothing may stand there: plain, flat road */
+  if(A.pano)for(let i=0;i<n;i++){const e=Math.asin(D[i*3+1]);let k=Math.min(1,Math.max(0,(HOOD+.1-e)/.1));if(!k||sky[i])continue;k=k*k*(3-2*k);W[i]=Math.exp(Math.log(W[i])*(1-k)+Math.log(modelInverse(D[i*3],D[i*3+1],D[i*3+2],high,40))*k)}
   return {key:job.key,W,sky,yaw:dy,pitch:dp,drift:da,side,shape:{h:s.h,yaw0:y0},mounted:mounts.get(job.seq)?.n||0,spots:mounts.get(job.seq)?.spots,miss:mounts.get(job.seq)?.low,quality:sum/n,start,low,rail,slope,was:job.was,now:job.now}
 }
 export const add=p=>{pics.set(p.id,p);while(pics.size>26)pics.delete(pics.keys().next().value)};

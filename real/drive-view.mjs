@@ -11,11 +11,15 @@ uniform vec2 fov;uniform mat3 cam;
 const float PI=3.14159265;
 /* a place, seen from the eye -> the same place in the frame of a camera. r = [right, ahead, turn, has sharp middle], p = looks up by */
 vec3 own(vec4 r,float p,vec3 X){vec3 d=X-vec3(r.x,up,r.y);float c=cos(r.z),s=sin(r.z);d=vec3(c*d.x+s*d.z,d.y,-s*d.x+c*d.z);c=cos(p);s=sin(p);return vec3(d.x,c*d.y-s*d.z,s*d.y+c*d.z);}
+/* the grain of asphalt, fixed to the ground: it runs under the wheels as one rides */
+float dot1(vec2 p){p=fract(p*vec2(.1031,.1137));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x*13.7);}
+float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(dot1(i),dot1(i+vec2(1.,0.)),f.x),mix(dot1(i+vec2(0.,1.)),dot1(i+1.),f.x),f.y);}
+float grain(vec2 p){p+=400.;float far=smoothstep(4.,11.,length(p-400.));return 1.+mix(.2,.05,far)*(soft(p*16.)-.5)+.1*(soft(p*3.1)-.5)+.05*(soft(p*.7)-.5);}
 /* colour there, and how much of it there is. f = [0 full circle / 1 flat, half width, half height, horizon] as tangents */
 vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 r,vec4 w,float p,vec3 X){
   vec3 d=own(r,p,X);
   if(f.x<.5){
-    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),edge=mix(f.y,f.w,smoothstep(1.7,2.5,abs(a))),free=smoothstep(edge,edge+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,edge+.03)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free);if(e<edge){/* under the car lies road: its own edge goes on for a hand's breadth and then passes into the plain colour of the road ahead */float q=edge-e,k=.03+.2*smoothstep(0.,.3,q),side=abs(sin(a))*length(d.xz),c0=fract(.5+f.z);vec3 far=vec3(0.);for(int i=-3;i<4;i++){float o=float(i)/3.;far+=texture2D(t,vec2(fract(c0+o*.028),u.y-.012*abs(o))).rgb;if(i!=0)col.rgb+=texture2D(t,vec2(fract(u.x+k*o),u.y)).rgb;}col.rgb=mix(col.rgb,far,smoothstep(-.01,.06,q)*(1.-smoothstep(1.8,3.6,side)))/7.;} /* f.y ahead, f.w behind: below that stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
+    float a=atan(d.x,d.z),e=atan(d.y,length(d.xz)),edge=mix(f.y,f.w,smoothstep(1.7,2.5,abs(a))),free=smoothstep(edge,edge+.09,e);vec2 u=vec2(fract(.5+f.z+a/(2.*PI)),.5-max(e,edge+.03)/PI);vec4 col=vec4(texture2D(t,u).rgb,.012+.988*free);if(e<edge){/* under the car lies road: its own edge goes on for a hand's breadth and then passes into the plain colour of the road ahead */float q=edge-e,k=.03+.2*smoothstep(0.,.3,q),side=abs(sin(a))*length(d.xz),c0=fract(.5+f.z);vec3 far=vec3(0.);float g=grain(d.xz);for(int i=-3;i<4;i++){float o=float(i)/3.;far+=texture2D(t,vec2(fract(c0+o*.028),u.y-.012*abs(o))).rgb;if(i!=0)col.rgb+=texture2D(t,vec2(fract(u.x+k*o),u.y)).rgb;}col.rgb=mix(col.rgb,far*g,smoothstep(-.01,.06,q)*(1.-smoothstep(1.8,3.6,side)))/7.;} /* f.y ahead, f.w behind: below that stands the camera car itself: there the other picture is used, and where that one is blind too, the road farther out goes on */
     if(r.w>.5){vec2 q=vec2(fract(u.x-w.x),u.y-w.y)/w.zw;float rim=.022/w.z,k=smoothstep(0.,rim,q.x)*(1.-smoothstep(1.-rim,1.,q.x))*smoothstep(0.,.02,q.y)*(1.-smoothstep(.98,1.,q.y));if(k>0.)col.rgb=mix(col.rgb,texture2D(h,q).rgb,k*(r.w-.5)*2.);}
     return col;}
   if(d.z<.25)return vec4(0.);
