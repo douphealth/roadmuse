@@ -5,7 +5,7 @@
 <meta name="description" content="Pick two places, choose your ride and preview the turns of a real route in first person. Explore the map, step into street photos, or bring a GPX track.">
 <meta name="theme-color" content="#111c1a"><meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="icon" href="assets/mark.svg"><link rel="preload" href="assets/dm-700Bold.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="style.css"><script type="module" src="app.mjs"></script>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="ride.css"><link rel="stylesheet" href="real.css"><script type="module" src="app.mjs"></script>
 </head><body>
 <main id="planner">
 <picture class="cover"><source media="(max-width:680px)" srcset="assets/coast-sm.webp"><img src="assets/coast.webp" width="1672" height="941" alt="" fetchpriority="high"></picture>
@@ -42,36 +42,46 @@
   <div class="photo-caption"><i data-icon="MapPin"></i><span>Amalfi Coast, Italy</span></div>
 </footer>
 </main>
-<section id="ride" aria-label="3D route playback" hidden>
-  <canvas id="world" aria-label="Illustrated perspective simulation of your track"></canvas>
-  <div class="topbar">
-    <button id="back" class="round dark" title="Back to planner" aria-label="Back to planner"><i data-icon="X"></i></button>
-    <div class="titlebar dark"><strong id="rideName"></strong><small id="source"></small></div>
-    <button id="save" class="round dark" title="Save route" aria-label="Save route"><i data-icon="Bookmark"></i></button>
-    <button id="sound" class="round dark" title="Toggle sound" aria-label="Toggle sound" aria-pressed="false"><i data-icon="VolumeX"></i></button>
-    <button id="full" class="round dark" title="Full screen" aria-label="Toggle full screen"><i data-icon="Maximize"></i></button>
+<section id="ride" aria-label="Ride along the route" hidden>
+  <canvas id="world" aria-label="Three-dimensional view of the route. Drag to look around, tap to pause."></canvas>
+  <div id="real"></div>
+  <div class="rtop">
+    <button id="back" type="button" class="rb" title="Back to planner" aria-label="Back to planner"><i data-icon="X"></i></button>
+    <div class="where"><strong id="rideName"></strong><small id="roadName"></small></div>
+    <button id="guide" type="button" class="rb wide" title="Route guide" aria-label="Route guide"><i data-icon="BookOpen"></i><span>Guide</span></button>
+    <button id="save" type="button" class="rb" title="Save route" aria-label="Save route"><i data-icon="Bookmark"></i></button>
+    <button id="sound" type="button" class="rb" title="Sound" aria-label="Sound" aria-pressed="false"><i data-icon="VolumeX"></i></button>
+    <button id="full" type="button" class="rb" title="Full screen" aria-label="Full screen"><i data-icon="Maximize"></i></button>
   </div>
-  <button id="mini" class="dark" aria-label="Open route map"><canvas id="trace"></canvas><span><i data-icon="Expand"></i></span></button>
-  <div id="cue" class="dark"></div>
+  <div id="cue" role="status" hidden></div>
+  <button id="mini" type="button" aria-label="Open the map of the route"><canvas id="trace"></canvas></button>
+  <div id="ahead"></div>
+  <div class="pedals"><button id="brake" type="button">Brake</button><button id="gas" type="button">Drive</button></div>
+  <form id="sheet" hidden aria-label="Light and comfort" onsubmit="return false">
+    <label class="block"><span>Time of day <b id="hourText"></b></span><input id="hour" type="range" min="4.5" max="22.5" step="0.5"></label>
+    <label>Drive yourself <input type="checkbox" id="self"></label>
+    <label>Calm camera <input type="checkbox" id="calm"></label>
+    <label>Photos of places ahead <input type="checkbox" id="showPhotos"></label>
+    <label>Picture detail <select id="quality"><option value="auto">Automatic</option><option value="high">High</option><option value="mid">Medium</option><option value="low">Low</option></select></label>
+    <details><summary>Where the pictures come from</summary><ul id="sources"></ul></details>
+  </form>
   <div id="dock">
-    <div class="utilities">
-      <div id="speed" class="dark"><b>0</b> km/h</div>
-      <button id="mapView" class="dark"><i data-icon="Map"></i>Map</button>
-      <button id="camera" class="dark"><i data-icon="Camera"></i><span>Cockpit</span></button>
-      <button id="street" class="dark"><i data-icon="Aperture"></i>Street photos</button>
-      <button id="light" class="round dark" title="Change lighting" aria-label="Change lighting"><i data-icon="Sun"></i></button>
+    <div class="dockrow">
+      <div class="views" role="group" aria-label="View">
+        <button type="button" data-view="seat"><i data-icon="Gauge"></i>Driver</button><button type="button" data-view="chase"><i data-icon="CarFront"></i>Outside</button><button type="button" data-view="drone"><i data-icon="Plane"></i>Drone</button><button type="button" data-view="real"><i data-icon="Images"></i>Real photos</button>
+      </div>
+      <div id="speed"><b>0</b> <small>km/h</small> <span id="slope" hidden></span></div>
+      <button id="more" type="button" class="rb" title="Light and comfort" aria-label="Light and comfort" aria-expanded="false" aria-controls="sheet"><i data-icon="SlidersHorizontal"></i></button>
     </div>
-    <div id="player" class="dark">
-      <button id="play" class="round" aria-label="Pause"><i data-icon="Pause"></i></button>
-      <button id="restart" class="round clear" title="Restart" aria-label="Restart"><i data-icon="RotateCcw"></i></button>
-      <div class="seek"><div><span id="metres"></span><span id="length"></span></div><input id="scrub" aria-label="Route position" type="range" min="0" max="10000" value="0" step="1"></div>
-      <button id="rate" title="Change playback speed" aria-label="Change playback speed">1×</button>
-      <button id="next" title="Next turn" aria-label="Next turn" class="round clear"><i data-icon="SkipForward"></i></button>
+    <div class="player">
+      <button id="play" type="button" aria-label="Pause"><i data-icon="Pause"></i></button>
+      <div id="strip"></div>
+      <button id="rate" type="button" class="rb" title="Playback speed" aria-label="Playback speed">1×</button>
     </div>
     <div class="credits" id="credits"></div>
   </div>
-  <div class="arrival dark" hidden><div class="kicker"><i data-icon="Flag"></i>ARRIVED</div><h2 id="arrival"></h2><p id="summary"></p><button class="primary" id="again">Replay drive</button><button id="done">Plan another route</button></div>
-  <div class="intro"><canvas id="overview"></canvas><strong id="introName"></strong><span id="introDist"></span><button id="skip">Skip intro</button></div>
+  <div class="arrival" hidden><h2 id="arrival"></h2><p id="summary"></p><div id="arrivalGuide"></div><div class="acts"><button class="primary" id="again" type="button">Ride it again</button><button id="done" type="button">Plan another route</button></div></div>
+  <div class="intro"><canvas id="overview" aria-hidden="true"></canvas><strong id="introName"></strong><div id="introFacts"></div><div id="introBar"></div><div id="introCredit"></div><div class="introRow"><span id="introText" role="status"></span><button id="skip" type="button">Skip</button></div></div>
 </section>
 <dialog id="modal"><div class="modal-head"><h2 id="dialogTitle"></h2><button class="round close" aria-label="Close dialog"><i data-icon="X"></i></button></div><div id="body"></div></dialog>
 <div id="toast" role="status" hidden></div>

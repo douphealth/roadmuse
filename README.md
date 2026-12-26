@@ -1,75 +1,78 @@
 # Roadmuse
 
+Pick two places anywhere, choose a car, a scooter or a bicycle, and see the real road before you go.
+
 [Open Roadmuse](https://douphealth.github.io/roadmuse/) · [Published revision](https://douphealth.github.io/roadmuse/version.json) · [Build history](https://github.com/douphealth/roadmuse/actions)
 
-The source branch is `main`. GitHub Pages serves the root of `gh-pages`, which contains the tested contents of `dist/`, a `.nojekyll` marker and a generated `version.json` with the source commit and directory ID. Only changes to the site files affect the app. A documentation commit may be newer than the live build.
+## What the ride shows
 
-Roadmuse is a browser-based route simulator with a static frontend. Choose two places or pins, select a car, motor scooter or bicycle, then start a guided ride. A recorded circuit in Monaco works without a search or routing request. Its layout is for simulation and does not imply public access.
+- **Real photographs, in motion.** Where somebody has photographed the road and published the pictures under an open licence, the ride plays through them, with the depth of each picture worked out in the browser so that one flows into the next. Fourteen famous drives come with their list of pictures (`dist/films`).
+- **The real land.** Open height data with aerial photographs (Switzerland, France, Spain, Austria, the Netherlands, the United States, Japan) or satellite colours (everywhere else), drawn with WebGL 2.
+- **The real road.** The route comes from OpenStreetMap through Valhalla, with lanes, surface, limits, tunnels and bridges where the map knows them.
+- **The driver’s seat** of a car, a scooter or a bicycle, a view from outside, and a drone.
+- **A route guide**: heights, steep parts, bends, tunnels, places to stop, each with its source.
+
+Nothing here needs a key, an account or a payment. If WebGL 2 is missing, a simple drawn view takes over.
+
+## Honest limits
+
+- Photographs appear only where somebody has published them. On all other roads the 3D land leads.
+- Where only a satellite picture exists (10 m per pixel), nearby grass, rocks and trees are added by the app. Fronts of houses are always invented.
+- Pictures and land can be older than today. The date of a street photograph is shown with it.
+- Speeds and times are estimates. This is a preview, not navigation.
 
 ## Try it locally
 
-Use Node 22 or newer for the test suite. No dependency installation or bundling is needed.
+Node 22 or newer for the tests. No installation, no bundling.
 
 ```sh
-node --test tests/roadmuse.test.mjs
+node --test tests/*.test.mjs
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
 
-Open [the local app](http://127.0.0.1:8080/). Use HTTP on localhost or HTTPS on a deployed host. Opening the HTML file directly will block modules and the scenery worker.
+Open [the local app](http://127.0.0.1:8080/). Opening the HTML file directly blocks modules and workers.
 
 ## Publishing from main
 
-Use the following commands in Bash or Git Bash for a checked manual release. Run the first command for local verification. The second requires an authenticated Git checkout of this repository with push access and the latest committed version of `origin/main`.
+A push to `main` that changes the site runs the tests and publishes `dist/` to `gh-pages` ([workflow](.github/workflows/pages.yml)). By hand, in Bash or Git Bash:
 
 ```sh
 bash scripts/publish-pages.sh --check
 bash scripts/publish-pages.sh --publish
 ```
 
-The script verifies the tests and module syntax, stages the committed website in an isolated Git index and checks the previous release before a fast-forward push. It stops for an unexpected remote, a stale source or different site files on the publishing branch. After the Pages run succeeds, compare the live `version.json` with the tested source. To roll back, revert the affected change on a review branch, run the checks and publish the corrected `main`. The previous release stays available in Git history.
-
-## Alternative hosting
-
-Serve the contents of `dist` as the website root. For a Git-connected Cloudflare Pages project use production branch `main`, no framework, build command `node --test tests/roadmuse.test.mjs`, and output directory `dist`. Keep access private while testing. A GitHub push alone does not configure hosting.
-
-The preview uses shared routing and search services. Before inviting significant traffic, provision dedicated Photon and Valhalla servers or substitute compatible contracted services in `dist/geo.mjs`, check CORS including X-Client-Id and review the map providers' policies. The public Valhalla operators request notice of end user applications. Keep the existing attribution visible.
-
-## Ride controls
-
-- Start drive uses vehicle-specific routing. The three profiles are auto, motor_scooter (moped) and bicycle. A road may be unavailable to a profile. No line between disconnected points is invented.
-- Choose Explore for the Italian coast, the Athens Riviera, San Francisco, Paris or Tokyo. Use the bookmark to store a snapshot in this browser.
-- Drag to look around. The camera button cycles cockpit, unobstructed road and elevated views. The sun changes the simulated lighting. Sound is opt-in. Pause, skip turns or scrub. The speed control cycles from 1× to 32×.
-- Map shows the whole route and exports GeoJSON. Tap the map, then choose Go to point. Street photos looks for a nearby photograph within 35 metres. It can step through available images in 20 m intervals and stops at gaps. Panoramas support dragging. Google Street View opens separately at the current coordinates and bearing.
-- Import a single continuous GPX track or route or one GeoJSON LineString under 8 MB. Track data is interpreted as supplied, not snapped to the road network. A straight line between sparse track points cannot recover unrecorded bends.
-
-## Accuracy and privacy
-
-Routing uses OpenStreetMap via Valhalla. Playback speed is a simulation based on curvature. The ETA comes from the route provider. Intersections, road widths, lane positions, traffic rules, facades, vegetation, lighting, hills, vehicles and dials are illustrative. The renderer projects nearby mapped footprints, roads and water onto a local flat ground plane when tiles are available. It cannot reproduce traffic, tunnels, elevation or every actual building. Long or fast journeys can outpace streamed scenery. The application is for previews and is unsuitable for live navigation. The photographic cover is generated artwork.
-
-The application has no analytics, sign-in or application database of its own. The hosting platform may require sign-in. Typed searches go to Photon. Origin and destination go to the router. Use my location requests the browser's one-time geolocation. OpenFreeMap receives tile requests along online routes. The optional map requests OSM tiles. Imports are processed in the browser and do not request scenery. Using map or photo features can reveal the selected area to external providers. Selecting Street photos sends the current vicinity to Panoramax and retrieves imagery from its contributors. Google receives the selected point if its link is opened. Providers may log requests and network addresses. Routes are saved only with the bookmark and stay in browser storage until removed. Use non-sensitive landmarks on shared devices.
+`version.json` on the live page names the commit it was made from. To go back, revert the change on a branch, run the checks and merge.
 
 ## Project guide
 
 | File | Purpose |
 | --- | --- |
-| dist/index.html, dist/style.css | Responsive planner, controls, dialogs and simulator layout |
-| dist/app.mjs, dist/ui.mjs | Search, coordinate parsing UI, GPS, local files and saved routes |
-| dist/geo.mjs | Provider adapters, decoding, path interpolation, headings and route checks |
-| dist/world.mjs, dist/cockpit.mjs | Perspective projection, clipped 3D surfaces, vehicle dashboards |
-| dist/scenery.mjs | Bounded worker for OpenMapTiles vector tiles |
-| dist/ride.mjs | Playback state, sound, mini map, time controls and arrival |
-| dist/views.mjs, dist/photos.mjs | Lazy map, export and panoramic viewer |
-| tests/roadmuse.test.mjs | Deterministic geometry, API contract and asset tests |
+| `index.html`, `style.css`, `ride.css`, `real.css` | Planner, ride and dialogs |
+| `app.mjs`, `ui.mjs`, `geo.mjs` | Search, routing, saved routes, imports, geometry |
+| `ride.mjs`, `timeline.mjs`, `blend.mjs`, `edges.mjs` | The ride page: keeps world, vehicle, photographs and guide at the same metre |
+| `world3.mjs`, `world/` | Land, road, houses, plants, water, sky, vehicle from outside |
+| `cabin.mjs`, `cabin/`, `drive.mjs`, `sound.mjs` | The driver’s seat, the motion, the sound |
+| `real.mjs`, `real/`, `films/` | Street photographs in motion, photographs of places |
+| `guide.mjs` | The route guide |
+| `world.mjs`, `cockpit.mjs`, `scenery.mjs` | The simple view without WebGL 2 |
+| `lib/` | three.js and Leaflet with their notices |
 
-## Sources and licenses
+## Sources and licences
 
-- [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under ODbL. [Tile policy](https://operations.osmfoundation.org/policies/tiles/). [Report map issues](https://www.openstreetmap.org/fixthemap).
-- [Valhalla](https://valhalla.github.io/valhalla/start/introduction/) and [Photon](https://photon.komoot.io/) public services have usage limits. Search and routing can be interrupted.
-- [OpenFreeMap](https://openfreemap.org/) and [OpenMapTiles](https://openmaptiles.org/) supply vector data.
-- [Panoramax](https://panoramax.fr/) images are requested when selected and keep their original license. The viewer identifies the source, credited provider and license when supplied. A perspective projection and optional vehicle overlay are applied to panoramas. [Street View links](https://developers.google.com/maps/documentation/urls/get-started) use the Google Maps URLs format.
-- [Monaco track](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) by Tomislav Bacinger. MIT notice in dist/assets/monaco-license.txt. No official endorsement.
-- Leaflet, Lucide, DM Sans and Playfair Display notices accompany their assets under dist/lib and dist/assets.
+Every picture and map names its source on the screen while it is shown.
 
-## Validation and rollback
+- Routes: [Valhalla](https://valhalla.github.io/valhalla/) of FOSSGIS, search: [Photon](https://photon.komoot.io/). Shared services with fair-use limits. Before a site gets a lot of visitors, run your own or rent a compatible one.
+- Map: [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL. Vector tiles: [OpenFreeMap](https://openfreemap.org/) © [OpenMapTiles](https://openmaptiles.org/).
+- Heights and satellite colours: [Mapterhorn](https://mapterhorn.com/attribution/), contains modified Copernicus Sentinel data.
+- Aerial photographs: ©swisstopo; IGN France, BD ORTHO, Licence Ouverte 2.0; PNOA, CC BY 4.0 scne.es; NOAA and USGS; basemap.at; PDOK; GSI Japan.
+- Street photographs: [Panoramax](https://panoramax.fr/) (licence shown with each picture), [KartaView](https://kartaview.org/) CC BY-SA 4.0.
+- Photographs of places: [Wikimedia Commons](https://commons.wikimedia.org/), author and licence shown with each picture.
+- Route guide: heights from Mapterhorn, places to stop from OpenStreetMap through the [Overpass API](https://overpass-api.de/), short texts from [Wikipedia](https://en.wikipedia.org/), CC BY-SA 4.0, travel articles linked from [Wikivoyage](https://en.wikivoyage.org/).
+- Small pictures on the list of drives: authors and licences in `dist/assets/drives/credits.json` and under the list itself.
+- [Monaco track](https://github.com/bacinger/f1-circuits/blob/master/circuits/mc-1929.geojson) by Tomislav Bacinger, MIT, notice in `dist/assets/monaco-license.txt`.
+- three.js, Leaflet, Lucide, DM Sans and Playfair Display: notices beside their files.
+- The picture on the first page is generated artwork.
 
-After changes run the test command above. Check one route per mode, the map line, a nearby photo, a missing-photo state, local save and reload, a seek to the end and replay. Verify phone and wide layouts. For a Git deployment use `git revert <change-commit>` on a review branch, run the tests and redeploy the reviewed version. A hosting rollback can restore an earlier successful build. Neither action removes locally saved routes.
+## Privacy
+
+No account, no analytics, nothing stored outside the browser. To show a ride, the browser asks the services above directly for the area of the route. An imported track is only used for that when its owner agrees; otherwise the simple view keeps it on the device.
