@@ -57,6 +57,13 @@ test('All profiles reach the router without substitution',async t=>{
     await assert.rejects(route(a,b,'invalid'));await assert.rejects(route(a,a,'auto'))
   }finally{delete globalThis.location}
 });
+test('A listed drive keeps to its road with every vehicle, also the other way round',async t=>{
+  const a=[3.208,44.192],b=[3.411,44.366],asked=[];
+  t.mock.method(globalThis,'fetch',async url=>{asked.push(JSON.parse(new URL(url).searchParams.get('json')).costing);const way=[a,[3.3,44.27],b];return Response.json(fixture(asked.length%2?way:way.reverse()))});
+  globalThis.location={hostname:'test.local'};
+  try{const x=await route(a,b,'bicycle'),y=await route(b,a,'motor_scooter');assert.deepEqual(asked,['auto','auto']);assert.equal(x.road,'auto');assert.ok(x.about&&y.about);near(x.seconds,x.track.length/17*3.6);near(y.seconds,24)}
+  finally{delete globalThis.location}
+});
 test('Street View position and orientation change with playback',()=>{
   const a=new URL(streetURL(track,0)),b=new URL(streetURL(track,200));
   assert.equal(a.searchParams.get('viewpoint'),'43.739404,7.427191');
