@@ -1,5 +1,5 @@
 export const $=s=>document.querySelector(s);
-export const icon=(name)=>'<svg aria-hidden="true" data-id="'+name+'"><use href="assets/icons.svg#'+name+'"></use></svg>';
+export const icon=(name)=>'<svg aria-hidden="true" data-id="'+name+'"><use href="/roadmuse/engine/assets/icons.svg#'+name+'"></use></svg>';
 export function node(tag,props={},...kids){
   const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n
 }
@@ -40,7 +40,7 @@ export function help(){
     p('What is real.','The road, the shape of the land and the colours of the ground are real: open height data with aerial or satellite photographs laid on it. Where a country gives away sharp aerial photographs you see almost every rock. Elsewhere there is only a satellite picture, so grass, stones and trees near the road are added by the app. Houses stand where the map has them, with invented fronts. Anything called a photo is a real photograph, with its author. A ride through real photos loads about 10 to 20 MB for each kilometre, so use Wi-Fi for the long ones.'),
     p('Before you go.','The land and the photographs can be older than today, and passes close in winter. Check closures, signs and weather before you travel, and never use this page while you drive.'),
     Object.assign(p('Privacy.','There is no account and nothing is stored outside this browser. To show a ride, your browser asks open services directly for the route, the map, the landscape and the photographs around it: Photon, Valhalla, OpenFreeMap, OpenStreetMap, Mapterhorn, the mapping agency of the country, Wikimedia and Panoramax. An imported track is not sent to the route service, but its surroundings are requested in the same way.'),{className:'hint'}),
-    node('p',{className:'hint'},a('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors'),' · ',a('https://www.openstreetmap.org/fixthemap','Correct the map'),' · ',a('assets/monaco-license.txt','Monaco track by Tomislav Bacinger'))
+    node('p',{className:'hint'},a('https://www.openstreetmap.org/copyright','© OpenStreetMap contributors'),' · ',a('https://www.openstreetmap.org/fixthemap','Correct the map'),' · ',a('/roadmuse/engine/assets/monaco-license.txt','Monaco track by Tomislav Bacinger'))
   )
 }
 export function saved(){

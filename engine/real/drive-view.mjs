@@ -7,7 +7,7 @@
    fov = degrees, upright; yaw right +, pitch up +, roll clockwise +, in radians: the same as cabin.eye. Without fov the view chooses its own frame. */
 import {delta,rad,clamp} from '../geo.mjs';
 import {GW,GH,directions} from './shape.mjs';
-import {spacing,follow,handover,limit,leader,smooth,FAR} from './chain.mjs';
+import {spacing,follow,handover,limit,leader,smooth,FAR,reach,held} from './chain.mjs';
 import {createPictures} from './pictures.mjs';
 const SEE=`precision highp float;uniform float early;
 uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb,wa,wb;uniform vec2 fine2,rim2;uniform vec3 ga,gb,pa,pb;uniform mat3 ma,mb;uniform float mixv,fade,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
@@ -95,9 +95,9 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   /* ---- the workers: one fetches and unpacks, one works out the shape; the pictures go from the one to the other without passing here ---- */
   let depth=null,fetcher=null,asks=null;
   try{depth=new Worker(new URL('./depth.mjs',import.meta.url),{type:'module'});depth.onmessage=e=>solved(e.data);depth.onerror=()=>{depth?.terminate();depth=null;for(const s of shapes.values())s.busy=false}}catch{}
-  const here=()=>{const hear=createPictures(m=>{if(m.pic)depth?.postMessage(m,[m.pic.L.buffer,m.pic.S.buffer]);else got(m)},(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}));fetcher=null;asks=hear;hear({most:phone?4:6});for(const e of links)if(!e.ready)request(e);order()};
+  const here=()=>{const hear=createPictures(m=>{if(m.pic)depth?.postMessage(m,[m.pic.L.buffer,m.pic.S.buffer]);else got(m)},(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h}));fetcher=null;asks=hear;hear({most:phone?5:8});for(const e of links)if(!e.ready)request(e);order()};
   const links=[];let before=null; /* the chain: links[0] is the picture one is leaving, links[1] the next. before = the one before that */
-  if(typeof OffscreenCanvas!=='undefined')try{fetcher=new Worker(new URL('./pictures.mjs',import.meta.url),{type:'module'});fetcher.onmessage=e=>got(e.data);fetcher.onerror=()=>{if(fetcher){fetcher.terminate();if(!dead)here()}};asks=m=>fetcher.postMessage(m);asks({most:phone?4:6});if(depth){const c=new MessageChannel();fetcher.postMessage({port:c.port1},[c.port1]);depth.postMessage({port:c.port2},[c.port2])}}catch{fetcher=null}
+  if(typeof OffscreenCanvas!=='undefined')try{fetcher=new Worker(new URL('./pictures.mjs',import.meta.url),{type:'module'});fetcher.onmessage=e=>got(e.data);fetcher.onerror=()=>{if(fetcher){fetcher.terminate();if(!dead)here()}};asks=m=>fetcher.postMessage(m);asks({most:phone?5:8});if(depth){const c=new MessageChannel();fetcher.postMessage({port:c.port1},[c.port1]);depth.postMessage({port:c.port2},[c.port2])}}catch{fetcher=null}
   if(!fetcher)here();
 
   const mount=o=>o.pano?ZERO:mounts.get(o.seq)||START,ZERO={h:0,yaw0:0},START={h:.09,yaw0:0};
@@ -165,7 +165,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   const earlier=m=>{if(!row)return false;for(let k=links[0].i-1;k>=0&&row.items[k].m>m-FAR;k--)if(row.items[k].m<=m)return !skip(row.items[k]);return false};
   /* a picture that does not come or comes too late leaves the chain; its neighbours close the gap. The pair one is driving in is never touched */
   function leave(e){bad.add(e.o.id);const i=links.indexOf(e);if(i<0||pair&&(pair.A===e||pair.B===e))return;stats.skipped++;links.splice(i,1);free(e);if(i>0&&links[i]){if(links[i].m-links[i-1].m>FAR+6)trim(i);else shapeOf(links[i-1],links[i])}order()}
-  let leapt=-1e9,pace=0,lastM=-1,lastT=0,begun=0,most=ahead||(phone?8:11),wide=9;
+  let leapt=-1e9,pace=0,lastM=-1,lastT=0,begun=0,most=ahead||held(phone),wide=9;
   function extend(m){
     if(performance.now()-leapt<160)return; /* a finger that is still pulling along the line: ask for nothing until it rests */
     lists();let changed=false;
@@ -175,7 +175,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
     while(links.length>1&&links[1].m<=m){if(before)free(before);before=links.shift();begun=links[0].m;changed=true}
     /* how far apart: decided at the far end only, so nothing changes where one is */
     const goal=spacing({speed:pace,rate:stats.rate||500,size:links[0].o.pano?260:130,work:work,thrifty:thrifty()});wide+=clamp(goal-wide,-.5,2);
-    const far=m+clamp(pace*9,110,1100);while(links.length<most&&links.at(-1).m<far){const l=links.at(-1),k=follow(row.items,l.i,wide,skip);if(k<0)break;const e=make(row.items[k],k);e.hurry=!leads.on&&links.length<3;links.push(e);request(e);changed=true}
+    const far=m+reach(pace);while(links.length<most&&links.at(-1).m<far){const l=links.at(-1),k=follow(row.items,l.i,wide,skip);if(k<0)break;const e=make(row.items[k],k);e.hurry=!leads.on&&links.length<3;links.push(e);request(e);changed=true}
     if(thin(m))changed=true;if(changed)order()}
   /* driving has become much faster than when the chain was chosen: every other picture far ahead goes */
   let thinned=0;

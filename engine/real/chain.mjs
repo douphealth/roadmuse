@@ -13,6 +13,11 @@ export function spacing({speed=10,rate=0,size=250,work=.25,thrifty=false,least=9
   let most=2.1;if(rate>0)most=Math.min(most,.62*rate/size);most=Math.min(most,.8/Math.max(.05,work));
   return clamp(Math.max(thrifty?20:least,speed/Math.max(.35,most)),least,FAR)}
 
+/* how far ahead photographs are asked for, in metres, and how many are held at most: about a quarter of a minute of road,
+   so that a line that stalls for some seconds does not slow the ride, also at four times the speed. A phone holds fewer: its memory is small */
+export const reach=pace=>clamp(pace*16,220,1700);
+export const held=phone=>phone?11:18;
+
 /* the next photograph after place i in a list sorted by metre: the first that is far enough, never farther than FAR if there is one before that. -1 = the list ends */
 export function follow(items,i,gap,skip=()=>false){
   const from=items[i].m;let pick=-1;for(let k=i+1;k<items.length;k++){const d=items[k].m-from;if(skip(items[k]))continue;if(d<3)continue;if(d>FAR&&pick>=0)break;pick=k;if(d>=gap*.96)break}

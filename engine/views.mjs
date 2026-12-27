@@ -5,8 +5,8 @@ let loading;
 function leaflet(){
   if(window.L)return Promise.resolve(window.L);
   if(!loading)loading=new Promise((ok,bad)=>{
-    const lib=node('script',{src:'lib/leaflet.min.js',onload:()=>ok(window.L),onerror:()=>{loading=null;bad(Error('Map library could not be loaded.'))}});
-    document.head.append(node('link',{rel:'stylesheet',href:'lib/leaflet.css'}),lib)
+    const lib=node('script',{src:'/roadmuse/engine/lib/leaflet.min.js',onload:()=>ok(window.L),onerror:()=>{loading=null;bad(Error('Map library could not be loaded.'))}});
+    document.head.append(node('link',{rel:'stylesheet',href:'/roadmuse/engine/lib/leaflet.css'}),lib)
   });
   return loading
 }

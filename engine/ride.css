@@ -95,3 +95,5 @@ body:has(#ride:not([hidden])) #toast{bottom:auto;top:84px;max-width:min(420px,86
 #introCredit{position:absolute;right:max(16px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top));max-width:min(70vw,460px);text-align:right;font-size:13px;text-shadow:0 1px 6px #000b;text-wrap:balance}#introCredit a{color:#fffd;text-decoration:none}#introCredit a:hover{text-decoration:underline}
 /* at the end only the end is shown */
 #ride:has(.arrival:not([hidden])) :is(#dock,#ahead,#mini,.pedals,#sheet){visibility:hidden}
+/* on a phone the hidden buttons give their room to the name of the road, so it is not cut off while one watches */
+@media(max-width:760px){#ride.quiet .rtop .rb:not(#back){position:absolute;right:0;top:0}}

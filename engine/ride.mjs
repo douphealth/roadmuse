@@ -52,6 +52,8 @@ export async function begin(trip){
   let view='seat',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false;
   let world=null,old=null,cabin=null,drive=plainDrive(trip),sound=null,facts=null,guide=null,photos=[],real=null,saveID=trip.id??null,trace,over,strip,ran=null,mph=false,B=null,veil=null,leads=null,seen=0,picked=false,C=null,ofWorld=[],ofPhoto=[];
   const S=()=>drive.state,left=()=>track.length-S().m;
+  /* for measuring a ride from outside: nothing on the page uses it */
+  window.roadmuse&&(window.roadmuse.ride={get state(){return S()},get wish(){return drive.wish},get view(){return view},get seen(){return seen},get started(){return started},get playing(){return playing},get lift(){return lift},get stats(){return real?.film?.stats?.()||null},get fill(){return real?.film?.set!=null?{...real.film.raised&&{}}:null},enter:()=>enter(true),setView:v=>setView(v)});
   /* what the person chose, told to whatever moves the vehicle */
   const tell=()=>{drive.rate(PACES[pace]);drive.calm?.(prefs.calm);drive.drive?.(!!prefs.self);ran=null};
 
