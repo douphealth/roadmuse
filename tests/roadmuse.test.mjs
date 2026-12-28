@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Path,dist,parseLL,decode6,profiles,tripData,route,streetURL,photos} from '../dist/geo.mjs';
-import {decodeTile,mercator} from '../dist/scenery.mjs';
-const track=new Path(JSON.parse(readFileSync(new URL('../dist/assets/monaco.geojson',import.meta.url))).features[0].geometry.coordinates);
+import {Path,dist,parseLL,decode6,profiles,tripData,route,streetURL,photos} from '../public/engine/geo.mjs';
+import {decodeTile,mercator} from '../public/engine/scenery.mjs';
+const track=new Path(JSON.parse(readFileSync(new URL('../public/engine/assets/monaco.geojson',import.meta.url))).features[0].geometry.coordinates);
 const near=(x,y,n=1e-6)=>assert.ok(Math.abs(x-y)<n,x+' differs from '+y);
 function fixture(points){
   let x=0,y=0,s='';
@@ -82,8 +82,8 @@ test('Vector decoder skips unrecognized data and rejects truncated lengths',()=>
   assert.equal(polygons[0].name,'building')
 });
 test('Every app icon and relative JS entry is shipped locally',()=>{
-  const data=f=>readFileSync(new URL('../dist/'+f,import.meta.url),'utf8'),svg=data('assets/icons.svg');
-  for(const block of data('index.html').matchAll(/data-icon="([^"]+)"/g))assert.ok(svg.includes('id="'+block[1]+'"'));
+  const data=f=>readFileSync(new URL('../public/engine/'+f,import.meta.url),'utf8'),svg=data('assets/icons.svg');
+  for(const block of readFileSync(new URL('../src/components/roadmuse/EngineShell.tsx',import.meta.url),'utf8').matchAll(/icon="([^"]+)"/g))assert.ok(svg.includes('id="'+block[1]+'"'));
   for(const f of ['geo','ride','app','world','views','photos','scenery','ui','cockpit'])assert.ok(data(f+'.mjs').length>250)
 });
 

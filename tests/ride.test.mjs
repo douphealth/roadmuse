@@ -2,9 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {Path,decode6,trips,dist,isLL} from '../dist/geo.mjs';
-import {encode6,roadFacts} from '../dist/edges.mjs';
-const root=new URL('../dist/',import.meta.url),text=f=>readFileSync(new URL(f,root),'utf8');
+import {Path,decode6,trips,dist,isLL} from '../public/engine/geo.mjs';
+import {encode6,roadFacts} from '../public/engine/edges.mjs';
+const root=new URL('../public/engine/',import.meta.url),text=f=>readFileSync(new URL(f,root),'utf8');
 const line=new Path([[8.5013,46.598],[8.49,46.597],[8.48,46.595],[8.47,46.59]]);
 
 test('A route survives being packed for the road service',()=>{
@@ -31,13 +31,13 @@ test('Every drive on offer has two real, different points, a country and a sente
   assert.equal(ids.size,trips.length)
 });
 test('Every icon named in the page and the code exists',()=>{
-  const svg=text('assets/icons.svg'),names=new Set([...text('index.html').matchAll(/data-icon="([^"]+)"/g)].map(m=>m[1]));
+  const svg=text('assets/icons.svg'),names=new Set([...readFileSync(new URL('../src/components/roadmuse/EngineShell.tsx',import.meta.url),'utf8').matchAll(/icon="([^"]+)"/g)].map(m=>m[1]));
   for(const f of readdirSync(root).filter(f=>f.endsWith('.mjs')))for(const m of text(f).matchAll(/icon\('([A-Za-z0-9]+)'\)/g))names.add(m[1]);
   for(const m of text('ride.mjs').match(/const ARROW=\{[^}]+\}/)[0].matchAll(/'([A-Za-z0-9]+)'/g))names.add(m[1]);
   for(const n of names)assert.ok(svg.includes('id="'+n+'"'),n)
 });
 test('Every element the ride looks for is in the page, and every module it imports is shipped',()=>{
-  const page=text('index.html'),code=text('ride.mjs');
+  const page=readFileSync(new URL('../src/components/roadmuse/EngineShell.tsx',import.meta.url),'utf8'),code=text('ride.mjs');
   for(const m of code.matchAll(/(?:\$|tap|on)\('#([A-Za-z]+)'/g))assert.ok(page.includes('id="'+m[1]+'"'),'#'+m[1]);
   for(const f of readdirSync(root).filter(f=>f.endsWith('.mjs')))for(const m of text(f).matchAll(/(?:from|import)\s*\(?'(\.\/[^']+)'/g))assert.ok(existsSync(new URL(m[1],root)),f+' needs '+m[1])
 });

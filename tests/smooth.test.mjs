@@ -1,12 +1,12 @@
 /* The ride never goes backwards: neither the place on the road nor what the eye sees when one photograph follows another. No network, no page. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Path} from '../dist/geo.mjs';
-import {createDrive} from '../dist/drive.mjs';
-import {spacing,follow,handover,seen,limit,leader,shownTurn,FAR} from '../dist/real/chain.mjs';
-import {straight,even} from '../dist/real/street.mjs';
-import {solve,add} from '../dist/real/depth.mjs';
-import {createPictures} from '../dist/real/pictures.mjs';
+import {Path} from '../public/engine/geo.mjs';
+import {createDrive} from '../public/engine/drive.mjs';
+import {spacing,follow,handover,seen,limit,leader,shownTurn,FAR,reach,held,dwell} from '../public/engine/real/chain.mjs';
+import {straight,even} from '../public/engine/real/street.mjs';
+import {solve,add} from '../public/engine/real/depth.mjs';
+import {createPictures} from '../public/engine/real/pictures.mjs';
 /* the same chance numbers in every run */
 const chance=(s=7)=>()=>(s=Math.imul(s^s>>>15,2246822519)+0x9e3779b9|0,((s^s>>>13)>>>0)/4294967296);
 const bends=new Path(Array.from({length:240},(_,i)=>[6.3+i*.00011,43.8+Math.sin(i/9)*.0009]));
@@ -98,4 +98,49 @@ test('A picture that is wanted a second time comes a second time',async()=>{
     hear(ask);hear(ask);await rest();assert.deepEqual(got,['a'],'asked twice at once: comes once');hear(ask);await rest();assert.deepEqual(got,['a','a']);assert.equal(asked,2);
     hear(ask);hear({ranks:[]});await rest();assert.equal(got.length,2,'given up in time: does not come')
   }finally{globalThis.fetch=old.fetch;globalThis.createImageBitmap=old.cut}
+});
+
+test('A quarter of a minute of road is kept ready, so a line that stalls for ten seconds never slows the ride',()=>{
+  for(const want of [3,6,13.5,27,54]){const ahead=reach(want);assert.ok(ahead>=want*15||ahead===1700,`${want} m/s: only ${ahead} m`);
+    /* after ten seconds without a single new picture there is still more left than the ride needs to keep its speed */
+    if(ahead<1700)assert.equal(limit(ahead-want*10,want),Infinity,`${want} m/s slows after a stall`)}
+  /* enough pictures can be held to fill that reach at the widest spacing */
+  assert.ok(held(false)*FAR>=reach(27)&&held(true)>=10&&held(true)<held(false));
+});
+
+test('Where the roadside is known, one photograph passes into the next over at least half a second; where it is not, the hand-over stays short',()=>{
+  for(const pace of [4,9,14,25])for(let gap=9;gap<=FAR;gap+=3){
+    const [a,b]=handover(gap,gap*.12,true,dwell(gap,pace,1)),secs=(b-a)*gap/pace;
+    assert.ok(secs>=.5-1e-9||b-a>=.72-1e-9,`gap ${gap} at ${pace} m/s: only ${secs.toFixed(2)} s`);assert.ok(b-a>=.42-1e-9&&a>=0&&b<=1);
+    /* and the eye still never steps back */
+    let last=-1e9;for(let i=0;i<=200;i++){const x=seen(gap,gap*.12,i/200,[a,b]);assert.ok(x>last);last=x}
+    assert.deepEqual(handover(gap,gap*.12,true,dwell(gap,pace,0)),handover(gap,gap*.12,true),'no trust: as short as before')}
+});
+
+test('motion blur: none at walking pace, a sixtieth of a second on the road, never more than 38 cm', async () => {
+  const {shutter} = await import('../public/engine/real/chain.mjs');
+  assert.equal(shutter(0), 0);
+  assert.equal(shutter(2), 0);
+  assert.ok(Math.abs(shutter(14.5) - .2) < 1e-9, '52 km/h: 20 cm');
+  assert.equal(shutter(120), .38);
+  let was = 0; for (let v = 0; v < 60; v += .5) { const s = shutter(v); assert.ok(s >= was); was = s }
+});
+
+test('motion blur on a phone has to be earned: smooth frames first, then a trial, and never again once frames dropped', async () => {
+  const {sweeper} = await import('../public/engine/real/chain.mjs');
+  const run = (s, n, dt) => { for (let i = 0; i < n; i++) s.frame(dt) };
+  const desk = sweeper({}); assert.equal(desk.on, true); assert.equal(desk.looks, 4);
+  run(desk, 40, 1/25); assert.equal(desk.on, false, 'a computer that falls behind gives it up'); assert.equal(desk.verdict, null);
+  const phone = sweeper({phone: true}); assert.equal(phone.on, false); assert.equal(phone.looks, 2);
+  run(phone, 359, 1/60); assert.equal(phone.on, false, 'not before six seconds of smooth driving');
+  phone.frame(1/60, false); assert.equal(phone.on, false, 'standing still proves nothing');
+  run(phone, 1, 1/60); assert.equal(phone.on, true); assert.equal(phone.trying, true);
+  run(phone, 150, 1/60); assert.equal(phone.on, true); assert.equal(phone.verdict, 'yes');
+  const weak = sweeper({phone: true}); run(weak, 360, 1/60); assert.equal(weak.on, true);
+  run(weak, 5, 1/30); assert.equal(weak.on, false, 'five dropped frames in the trial end it'); assert.equal(weak.verdict, 'no');
+  run(weak, 2000, 1/60); assert.equal(weak.on, false, 'and it is not tried again');
+  assert.equal(sweeper({phone: true, known: 'no'}).on, false);
+  assert.equal(sweeper({phone: true, known: 'yes'}).on, true);
+  assert.equal(sweeper({phone: true, allowed: false, known: 'yes'}).on, false, 'never against reduced motion or low quality');
+  const jerky = sweeper({phone: true}); for (let i = 0; i < 3000; i++) jerky.frame(i % 20 ? 1/60 : 1/30); assert.equal(jerky.on, false, 'a phone that stumbles every third of a second is never asked');
 });
