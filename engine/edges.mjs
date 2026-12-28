@@ -2,7 +2,7 @@
    roadFacts(track, signal) -> { edges:[{from,to,name,cls,lanes,surface,unpaved,limit,tunnel,bridge,grade,left}], heights:Float32Array|null, step, country:'CH' } or null.
    from/to = metres along track. The service is shared and free: one request for each part of at most 90 km, nothing is asked twice. */
 const BASE='https://valhalla1.openstreetmap.de/',cache=new WeakMap();
-const ATTR=['edge.names','edge.road_class','edge.lane_count','edge.surface','edge.speed_limit','edge.speed','edge.tunnel','edge.bridge','edge.unpaved','edge.weighted_grade','edge.begin_shape_index','edge.end_shape_index','edge.drive_on_right','edge.use','node.admin_index','admin.country_code','shape'];
+const ATTR=['edge.names','edge.road_class','edge.lane_count','edge.surface','edge.speed_limit','edge.speed','edge.tunnel','edge.bridge','edge.unpaved','edge.weighted_grade','edge.begin_shape_index','edge.end_shape_index','edge.drive_on_right','edge.use','edge.traversability','node.admin_index','admin.country_code','shape'];
 export function encode6(points){
   let out='',y=0,x=0;
   const add=v=>{v=v<0?~(v<<1):v<<1;while(v>=32){out+=String.fromCharCode((32|v&31)+63);v>>=5}out+=String.fromCharCode(v+63)};
@@ -44,7 +44,7 @@ export function roadFacts(track,mode='auto',signal){
       for(const e of data?.edges||[]){
         const from=track.m[Math.min(b,a+(e.begin_shape_index||0))],to=track.m[Math.min(b,a+(e.end_shape_index||0))];if(!(to>from))continue;
         const limit=e.speed_limit==='unlimited'?130:Number(e.speed_limit)||0;
-        edges.push({from,to,name:e.names?.[0]||'',cls:e.road_class||'',lanes:e.lane_count||0,surface:e.surface||'',unpaved:!!e.unpaved,limit,speed:e.speed||0,tunnel:!!e.tunnel,bridge:!!e.bridge,grade:Number.isFinite(e.weighted_grade)?e.weighted_grade:0,left:e.drive_on_right===false,use:e.use||'road'})
+        edges.push({from,to,name:e.names?.[0]||'',cls:e.road_class||'',lanes:e.lane_count||0,surface:e.surface||'',unpaved:!!e.unpaved,limit,speed:e.speed||0,tunnel:!!e.tunnel,bridge:!!e.bridge,grade:Number.isFinite(e.weighted_grade)?e.weighted_grade:0,left:e.drive_on_right===false,use:e.use||'road',both:e.traversability==='both',oneway:!!e.traversability&&e.traversability!=='both'})
       }
     }
     /* heights every `step` metres along the road */

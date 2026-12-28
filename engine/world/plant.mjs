@@ -2,6 +2,11 @@
 import {clamp,mix,smooth,hash,hills,STEP,warm} from './util.mjs';
 import {landAt} from './town.mjs';
 import {patterns,each,relit} from './synth.mjs';
+import {cityAt} from './landmarks.mjs';
+/* trees that were surveyed one by one (OpenStreetMap), for the drives that bring such a list: [[lon,lat],...] */
+const SURVEYS={paris:new URL('./places/paris-trees.json',import.meta.url)},surveyed=new Map();
+export const unpack=j=>{const out=[];let x=0,y=0;for(let i=0;i<j.trees.length;i+=2){x+=j.trees[i];y+=j.trees[i+1];out.push([x/1e6,y/1e6])}return {box:j.box,trees:out}};
+const survey=city=>{if(!SURVEYS[city])return null;if(!surveyed.has(city))surveyed.set(city,fetch(SURVEYS[city]).then(r=>r.ok?r.json():null).then(j=>j?unpack(j):null).catch(()=>null));return surveyed.get(city)};
 // kinds of tree, the order is that of flora.mjs
 export const SPRUCE=0,PINE=1,LEAF=2,STONEPINE=3,CYPRESS=4,OLIVE=5,SHRUB=6,PALM=7;
 export function region(lon,lat,alt){
@@ -32,16 +37,20 @@ export async function plant(env,id,far){
   if(!pic)return {kinds:{}};
   if(!far){const own=new Set(env.near(gx,gz,gx+size,gz+size,20).map(i=>Math.min(env.chunkOf(i),env.chunkOf(C.N-1))));await Promise.all([...own].map(env.roadChunk))}
   const fit=env.fitter(gx,gz,gx+size,gz+size,1),see=eye({p:pic},F),sat=pic.src.id==='sat',res=F.S/2**pic.z/pic.p.w;
-  const lon=F.lonOf(gx+size/2),lat=F.latOf(gz+size/2),alt=S.at(gx+size/2,gz+size/2),zone=region(lon,lat,alt),road=env.near(gx,gz,gx+size,gz+size,16),o={},gain=pic.src.gain||1;
+  const lon=F.lonOf(gx+size/2),lat=F.latOf(gz+size/2),alt=S.at(gx+size/2,gz+size/2),zone=region(lon,lat,alt),road=env.near(gx,gz,gx+size,gz+size,16),o={},gain=pic.src.gain||1,city=cityAt(lon,lat),known=await survey(city);
+  /* where every tree has been mapped, those stand, as broad-leaved street trees of 12 to 16 m, and none is guessed from the picture within their reach */
+  const mapped=known&&lon>known.box[0]-.002&&lon<known.box[2]+.002&&lat>known.box[1]-.002&&lat<known.box[3]+.002;
+  const stand=()=>{if(!mapped)return;for(const [a,b] of known.trees){const X=F.x(a),Z=F.z(b);if(X<gx||X>=gx+size||Z<gz||Z>=gz+size)continue;let clear=1e9;for(const q of road){const d=Math.hypot(C.X[q]-X,C.Z[q]-Z)-C.width[q]/2;if(d<clear&&!(C.flags[q]&1))clear=d}if(clear<1.2)continue;
+    let h=S.at(X,Z);if(fit)h=fit(X,Z,h);const e=hash(a*1e6|0,b*1e6|0,4),m=mix(.86,1.12,hash(a*1e6|0,b*1e6|0,5)),c=LEAFY[LEAF];bag.add(LEAF,X,h-.12,Z,12+e*4,e*6.283,clamp(c[0]*m,0,1),clamp(c[1]*m,0,1),clamp(c[2]*m,0,1))}};
   if(pic.syn){                                                                          // our own picture knows where every crown and bush stands
     const p=pic.p,pat=patterns(),clearOf=(X,Z)=>{let c=1e9;for(const q of road){const d=Math.hypot(C.X[q]-X,C.Z[q]-Z)-C.width[q]/2;if(d<c&&!(C.flags[q]&1))c=d}return c};
     const put=(X,Z,kind,ht,k,own)=>{const clear=clearOf(X,Z);if(clear<1.4||ht>3.5&&clear<2.2)return;if(clear<4)ht*=.8;let h=S.at(X,Z);if(h<.5&&alt<30)return;const st=Math.hypot(S.at(X+2,Z)-h,S.at(X,Z+2)-h)/2;if(st>1.9||ht>3&&st>1.5)return;if(fit)h=fit(X,Z,h);
       see(X,Z,.6,o);const c=LEAFY[kind],m=mix(.84,1.16,k);bag.add(kind,X,h-.12-st*.2,Z,ht,k*6.283,clamp(mix(c[0],Math.min(o.r,.5),own)*m,0,1),clamp(mix(c[1],Math.min(o.g,.5),own)*m,0,1),clamp(mix(c[2],Math.min(o.b,.4),own)*m,0,1))};
-    each(pat.crown,gx,gz,gx+size,gz+size,(X,Z,d)=>{if(d.t>=p.crown(X,Z)||p.hard(X,Z)||S.at(X,Z)>zone.line)return;const cult=p.cult(X,Z),town=p.town(X,Z),r=hash(d.x*8|0,d.z*8|0,6);let kind=pick(zone.mix,r);
+    each(pat.crown,gx,gz,gx+size,gz+size,(X,Z,d)=>{if(d.t>=p.crown(X,Z)||p.hard(X,Z)||S.at(X,Z)>zone.line)return;const cult=p.cult(X,Z),town=p.town(X,Z),r=hash(d.x*8|0,d.z*8|0,6);let kind=pick(zone.mix,r);if(city&&kind<LEAF)kind=LEAF;
       if(cult>.4&&zone.name.startsWith('med'))kind=lon>18||r<.45?OLIVE:LEAF;else if(town>.5&&zone.name==='med')kind=r<.16?CYPRESS:r<.30?PALM:r<.45?STONEPINE:r<.7?OLIVE:LEAF;
       let ht=[13,10.5,8,8.6,9.5,4.6,1.9,7.5][kind]*(.55+(d.r-1.7)/2.7*.62);if(cult>.4)ht=Math.min(ht,3.2+d.k*1.6);put(X,Z,kind,ht,d.k,.30)});
     if(!far)each(pat.bush,gx,gz,gx+size,gz+size,(X,Z,d)=>{if(d.r<.85||d.t>=p.bush(X,Z)||p.hard(X,Z))return;const c=clearOf(X,Z);if(c>95||c>30&&d.r<1.25)return;put(X,Z,SHRUB,d.r*(.85+.5*d.k),d.k,.42)});
-    return {kinds:bag.done(),x:gx,z:gz,size,far:!!far}
+    stand();return {kinds:bag.done(),x:gx,z:gz,size,far:!!far}
   }
   const gap=sat?3.7:4.4,n=Math.floor(size/gap);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
@@ -57,19 +66,19 @@ export async function plant(env,id,far){
     const small=s>.2&&s<=.5;
     if(sat?!s:s<.5&&!(small&&c<.35*zone.shrub))continue;
     let clear=1e9;for(const q of road){const d=Math.hypot(C.X[q]-X,C.Z[q]-Z)-C.width[q]/2;if(d<clear&&!(C.flags[q]&1))clear=d}
-    if(clear<1.5)continue;
+    if(clear<1.5||mapped&&clear<64)continue;
     let h=S.at(X,Z);const h2=S.at(X+2,Z),h3=S.at(X,Z+2),steep=Math.hypot(h2-h,h3-h)/2;if(steep>1.7||h<.6&&alt<30)continue;
     if(fit)h=fit(X,Z,h);
     const line=zone.line+(hash(i>>2,j>>2,5)-.5)*120;let kind,ht;const e=hash(x*n+i,y*n+j,4);
     if(small||h>line||steep>1.15){kind=SHRUB;ht=sat?.45+e*e*1.5:.7+e*1.3;if(h>line&&c>.72)continue}
-    else{kind=pick(zone.mix,hash(x*n+i,y*n+j,6));ht=[13,11,8.5,8,9.5,4.6,1.8,7.5][kind]*(.62+e*.66)*(h>line-260?.62:1)}
+    else{kind=pick(zone.mix,hash(x*n+i,y*n+j,6));if(city&&kind<LEAF)kind=LEAF;ht=[13,11,8.5,8,9.5,4.6,1.8,7.5][kind]*(.62+e*.66)*(h>line-260?.62:1)}
     if(clear<3.2){if(ht>3.5&&clear<2.4)continue;ht*=.8}
     const m=mix(.82,1.16,hash(i,j,x+y));let r,g,bl;
     if(sat){relit(o);const p=LEAFY[kind],k=kind===SHRUB?.34:.16;r=mix(p[0],Math.min(o.r,.52),k)*m;g=mix(p[1],Math.min(o.g,.50),k)*m;bl=mix(p[2],Math.min(o.b,.42),k)*m}
     else{const L=o.l*gain*1.2+.02,k=clamp(clamp(L,.17,.40)/L,.4,2.4)*1.2*gain*m;r=o.r*k+.01;g=o.g*k+.025;bl=Math.min(o.b*k*.90,g*.80)}
     bag.add(kind,X,h-.12,Z,ht,e*6.283,clamp(r,0,1),clamp(g,0,1),clamp(bl,0,1))
   }
-  return {kinds:bag.done(),x:gx,z:gz,size,far:!!far}
+  stand();return {kinds:bag.done(),x:gx,z:gz,size,far:!!far}
 }
 /* What grows and lies right beside the road: grass, flowers, small bushes, stones, coloured from the picture under them. */
 export async function tufts(env,id){

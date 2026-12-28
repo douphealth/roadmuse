@@ -42,7 +42,7 @@ body:has(#ride:not([hidden])) #toast{bottom:auto;top:84px;max-width:min(420px,86
 .tl-dots{position:absolute;left:0;right:0;top:-2px;height:7px;pointer-events:none}.tl-dots span{position:absolute;width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #0c1817}
 .credits{font-size:13px;line-height:1.35;color:#e6eeeb;text-shadow:0 1px 4px #000,0 0 2px #000;text-align:center}.credits a{text-decoration-color:#ffffff66}#credits{display:block;max-width:min(880px,94vw);margin:0 auto;text-wrap:balance}#credits a{display:inline}
 /* only watching: the controls leave, the source stays */
-#ride.quiet #dock>:not(.credits),#ride.quiet .rtop .rb,#ride.quiet #mini{opacity:0;pointer-events:none}
+#ride.quiet #dock>:not(.credits):not(#toPhotos),#ride.quiet .rtop .rb,#ride.quiet #mini{opacity:0;pointer-events:none}
 #ride.quiet:after{opacity:.45}#ride.quiet{cursor:none}#ride.quiet #world{cursor:none}
 #dock>*{transition:opacity .5s}
 /* light and comfort */
@@ -98,3 +98,6 @@ body:has(#ride:not([hidden])) #toast{bottom:auto;top:84px;max-width:min(420px,86
 #ride:has(.arrival:not([hidden])) :is(#dock,#ahead,#mini,.pedals,#sheet){visibility:hidden}
 /* on a phone the hidden buttons give their room to the name of the road, so it is not cut off while one watches */
 @media(max-width:760px){#ride.quiet .rtop .rb:not(#back){position:absolute;right:0;top:0}}
+
+/* offered in a stretch without photographs */
+#toPhotos{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 16px 0 12px;border:0;border-radius:999px;background:var(--acid);color:var(--ink);font-size:14px;font-weight:700;box-shadow:0 6px 24px #0006}#toPhotos[hidden]{display:none}#toPhotos svg{width:17px;height:17px}
