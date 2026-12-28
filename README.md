@@ -50,4 +50,8 @@ Street photos use their original capture viewpoints: panoramas are projected wit
 
 Driver, outside and drone views are approximate simulations based on mapped roads and terrain. Nearby scenery and building facades are not a photorealistic reconstruction. Coverage, camera position, image resolution and capture dates depend on the contributors; some routes have gaps or no street photography.
 
+Three drives (Amalfi Coast, Cape Sounion, Grossglockner) have no street photographs on the open services the app uses and are labelled “3D simulation only”; several others are covered only in part or only by forward dashcam frames. The first page says so on every card, the details name the closest photographed drive, and during a ride a “Skip to photos” button jumps to the next photographed stretch. The shares in `src/data/drives.ts` and `public/engine/geo.mjs` were measured on 28 Dec 2026 and change as contributors upload.
+
+In Paris the simulation uses a few things surveyed for that drive: the mapped street trees of the Champs-Élysées (`public/engine/world/places/paris-trees.json`, © OpenStreetMap contributors), simplified models of the Arc de Triomphe and the Luxor Obelisk at their real place and size (`public/engine/world/landmarks.mjs`), pale stone houses with zinc roofs, and the avenue at the width of all its lanes. Façades, shop fronts, street furniture and traffic are still generic.
+
 Cover pictures of the drives are credited on the page under “Who took these pictures”. Street photographs are credited during the ride. Map data © OpenStreetMap contributors.

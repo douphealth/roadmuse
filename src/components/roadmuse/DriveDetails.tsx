@@ -1,6 +1,7 @@
-import { Camera, Heart, MapPin, Play, Sparkles } from "lucide-react";
+import { ArrowRight, Box, Camera, Heart, MapPin, Play, Sparkles } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import type { Drive } from "@/data/drives";
+import { drives, type Drive } from "@/data/drives";
+import { coverage, coverageLabel, coverageNote, nearestPhotographed } from "@/lib/coverage";
 import { highlights } from "@/data/highlights";
 import { cn } from "@/lib/utils";
 
@@ -38,16 +39,62 @@ function HighlightsBlock({ drive }: { drive: Drive }) {
   );
 }
 
+/** What is real and what is simulated on this drive, and the closest photographed drive where this one has few photographs. */
+function CoverageBlock({ drive, onOpen }: { drive: Drive; onOpen: (drive: Drive) => void }) {
+  const kind = coverage(drive);
+  const near = kind === "full" ? null : nearestPhotographed(drive, drives);
+  return (
+    <section className="rounded-2xl bg-secondary p-5 ring-1 ring-border">
+      <h3
+        className={cn(
+          "flex items-center gap-2 text-sm font-bold",
+          kind === "none" ? "text-foreground" : "text-primary",
+        )}
+      >
+        {kind === "none" ? (
+          <Box className="size-4" aria-hidden />
+        ) : (
+          <Camera className="size-4" aria-hidden />
+        )}
+        {coverageLabel(drive)}
+      </h3>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{coverageNote(drive)}</p>
+      {near ? (
+        <button
+          type="button"
+          onClick={() => onOpen(near.drive)}
+          className="mt-4 grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl bg-background/60 px-4 py-3 text-left ring-1 ring-border transition hover:ring-primary/60"
+        >
+          <span className="min-w-0">
+            <span className="block text-xs font-bold tracking-[0.12em] text-muted-foreground uppercase">
+              Closest photographed drive
+            </span>
+            <span className="mt-0.5 block truncate font-bold">
+              {near.drive.name} · ~{near.drive.photos}% photos
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              {near.drive.where}, about {Math.round(near.km / 10) * 10 || 10} km away
+            </span>
+          </span>
+          <ArrowRight className="size-5 shrink-0 text-primary" aria-hidden />
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
 export function DriveDetails({
   drive,
   favorite,
   onClose,
+  onOpen,
   onStart,
   onFavorite,
 }: {
   drive: Drive | null;
   favorite: boolean;
   onClose: () => void;
+  onOpen: (drive: Drive) => void;
   onStart: (id: string) => void;
   onFavorite: (id: string) => void;
 }) {
@@ -78,12 +125,7 @@ export function DriveDetails({
             <DialogDescription className="text-base leading-relaxed text-muted-foreground">
               {drive.note}. From {drive.from} to {drive.to}.
             </DialogDescription>
-            {drive.photos ? (
-              <p className="inline-flex items-center gap-2 rounded-full bg-primary/15 px-3.5 py-2 text-sm font-bold text-primary">
-                <Camera className="size-4" aria-hidden />
-                {`Approx. ${drive.photos}% street-photo coverage`}
-              </p>
-            ) : null}
+            <CoverageBlock drive={drive} onOpen={onOpen} />
             <HighlightsBlock drive={drive} />
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
               <button

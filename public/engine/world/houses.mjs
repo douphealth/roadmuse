@@ -1,9 +1,12 @@
 // Houses from the map: real outline and height; windows, shutters, doors and balconies are drawn in the shader, bay by bay.
 import {BufferGeometry,BufferAttribute,Mesh,ShaderMaterial,ShaderLib,UniformsUtils,DoubleSide,FrontSide} from '../lib/three.mjs';
 import {HAZE_PARS} from './sky.mjs';
+import {LANDMARKS} from './landmarks.mjs';
 export class Houses{
   constructor({root,shared,tex,ask,frame,reach}){
-    Object.assign(this,{root,ask,frame,reach});this.cells=new Map();const L=ShaderLib.lambert;
+    Object.assign(this,{root,ask,frame,reach});this.cells=new Map();
+    /* a monument is seen from much farther than a house: its piece of town is fetched from 2.6 km away and kept */
+    this.marks=LANDMARKS.map(l=>{const x=frame.x(l.lon),z=frame.z(l.lat),[a,b]=frame.tileAt(16,x,z);return {x,z,id:'16/'+a+'/'+b}}).filter(l=>Math.hypot(l.x,l.z)<80000);const L=ShaderLib.lambert;
     this.mat=new ShaderMaterial({lights:true,side:DoubleSide,uniforms:{...UniformsUtils.clone(L.uniforms),...shared,tDet:{value:tex.det},uShut:{value:1},uMed:{value:1}},
       vertexShader:L.vertexShader.replace('#include <common>',`#include <common>
         attribute vec4 aN;attribute vec4 aC;varying vec2 vF;varying vec3 vC;varying float vS;varying vec3 vRel;varying vec3 vWN;varying vec3 vP;`)
@@ -54,6 +57,7 @@ export class Houses{
   update(x,z){
     const Z=16,n=2**Z,s=this.frame.S/n,[a,b]=this.frame.tileAt(Z,x,z),k=Math.ceil(this.reach/s),want=[];let run=0;for(const c of this.cells.values())if(!c.done)run++;
     for(let j=-k;j<=k;j++)for(let i=-k;i<=k;i++){const gx=(a+i)*s-this.frame.x0*this.frame.S,gz=(b+j)*s-this.frame.y0*this.frame.S,d=Math.hypot(Math.max(gx-x,0,x-gx-s),Math.max(gz-z,0,z-gz-s));if(d>this.reach)continue;const id=Z+'/'+(a+i)+'/'+(b+j),c=this.cells.get(id);if(c)c.seen=performance.now();else want.push([id,d])}
+    for(const l of this.marks){if(Math.hypot(l.x-x,l.z-z)>2600)continue;const c=this.cells.get(l.id);if(c)c.seen=performance.now();else if(!want.some(w=>w[0]===l.id))want.push([l.id,0])}
     want.sort((p,q)=>p[1]-q[1]);for(const [id] of want){if(run>=this.slots)break;run++;this.cells.set(id,{seen:performance.now()});this.ask({t:'town',id})}
     this.open=want.length+run;
     if(this.cells.size>90)for(const [id,c] of this.cells)if(c.done&&performance.now()-c.seen>20000){this.drop(id)}

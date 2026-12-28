@@ -9,8 +9,14 @@ export interface Drive {
   from: string;
   to: string;
   kind: DriveKind;
-  /** Share of the road covered by real street photographs, in percent. */
+  /** Where the road begins: [longitude, latitude]. */
+  start: [number, number];
+  /** Share of the road covered by real street photographs, in percent. Missing: none were found. */
   photos?: number;
+  /** What those photographs are: full 360° captures, forward dashcam frames, or both. */
+  photoType?: "360" | "dashcam" | "mixed";
+  /** Kilometres from the start to the first photographed stretch, where that is far. */
+  photosFrom?: number;
   credit?: { author: string; licence: string; page: string; source: string };
 }
 
@@ -23,6 +29,8 @@ export const drives: Drive[] = [
     from: "Pont de Soleils",
     to: "Moustiers-Sainte-Marie",
     kind: "canyon",
+    start: [6.416, 43.792],
+    photoType: "360",
     photos: 100,
     credit: {
       author: "IGN",
@@ -39,6 +47,8 @@ export const drives: Drive[] = [
     from: "Coll dels Reis",
     to: "Sa Calobra",
     kind: "coast",
+    start: [2.8186, 39.8186],
+    photoType: "dashcam",
     photos: 97,
     credit: {
       author: "Isiwal",
@@ -55,6 +65,9 @@ export const drives: Drive[] = [
     from: "Porto",
     to: "Piana",
     kind: "coast",
+    start: [8.696, 42.266],
+    photoType: "360",
+    photosFrom: 1.1,
     photos: 89,
     credit: {
       author: "Myrabella",
@@ -71,6 +84,8 @@ export const drives: Drive[] = [
     from: "Realp",
     to: "Gletsch",
     kind: "mountain",
+    start: [8.5013, 46.598],
+    photoType: "dashcam",
     photos: 81,
     credit: {
       author: "© Grab and KartaView Contributors",
@@ -87,6 +102,8 @@ export const drives: Drive[] = [
     from: "Le Rozier",
     to: "Sainte-Énimie",
     kind: "canyon",
+    start: [3.208, 44.192],
+    photoType: "360",
     photos: 97,
     credit: {
       author: "jb_ign",
@@ -103,6 +120,9 @@ export const drives: Drive[] = [
     from: "Fujikawaguchiko",
     to: "Mount Fuji 5th Station",
     kind: "mountain",
+    start: [138.78, 35.478],
+    photoType: "mixed",
+    photos: 93,
     credit: {
       author: "Romain Guy from San Francisco, USA",
       licence: "CC0",
@@ -118,6 +138,8 @@ export const drives: Drive[] = [
     from: "Le Bourg-d’Oisans",
     to: "Alpe d’Huez",
     kind: "mountain",
+    start: [6.031, 45.056],
+    photoType: "360",
     photos: 99,
     credit: {
       author: "Jbieber",
@@ -134,6 +156,9 @@ export const drives: Drive[] = [
     from: "Place de la Concorde",
     to: "Arc de Triomphe",
     kind: "city",
+    start: [2.3211, 48.8656],
+    photoType: "360",
+    photos: 88,
     credit: {
       author: "Dietmar Rabich",
       licence: "CC BY-SA 4.0",
@@ -149,6 +174,8 @@ export const drives: Drive[] = [
     from: "Jausiers",
     to: "Saint-Étienne-de-Tinée",
     kind: "mountain",
+    start: [6.73, 44.415],
+    photoType: "360",
     photos: 99,
     credit: {
       author: "Eric S",
@@ -165,6 +192,9 @@ export const drives: Drive[] = [
     from: "Moustiers-Sainte-Marie",
     to: "Castellane",
     kind: "canyon",
+    start: [6.2223, 43.844],
+    photoType: "360",
+    photosFrom: 1.7,
     photos: 95,
     credit: {
       author: "IGN",
@@ -181,6 +211,8 @@ export const drives: Drive[] = [
     from: "Agay",
     to: "Le Trayas",
     kind: "coast",
+    start: [6.859, 43.433],
+    photoType: "360",
     photos: 95,
     credit: {
       author: "Céréales Killer",
@@ -197,6 +229,9 @@ export const drives: Drive[] = [
     from: "Gletsch",
     to: "Handegg",
     kind: "mountain",
+    start: [8.3634, 46.5614],
+    photoType: "dashcam",
+    photosFrom: 2.8,
     photos: 62,
     credit: {
       author: "© Grab and KartaView Contributors",
@@ -213,6 +248,7 @@ export const drives: Drive[] = [
     from: "Amalfi",
     to: "Positano",
     kind: "coast",
+    start: [14.60282, 40.63323],
     credit: {
       author: "Simon Burchell",
       licence: "CC BY-SA 4.0",
@@ -228,6 +264,7 @@ export const drives: Drive[] = [
     from: "Palaia Fokaia",
     to: "Temple of Poseidon",
     kind: "coast",
+    start: [23.956, 37.68],
     credit: {
       author: "Berthold Werner",
       licence: "CC BY-SA 3.0",
@@ -243,6 +280,10 @@ export const drives: Drive[] = [
     from: "Carmel",
     to: "Big Sur",
     kind: "coast",
+    start: [-121.923, 36.538],
+    photoType: "dashcam",
+    photosFrom: 1.5,
+    photos: 94,
     credit: {
       author: "Tuxyso",
       licence: "CC BY-SA 3.0",
@@ -258,6 +299,8 @@ export const drives: Drive[] = [
     from: "Port de Pollença",
     to: "Formentor Lighthouse",
     kind: "coast",
+    start: [3.082, 39.906],
+    photoType: "dashcam",
     photos: 74,
     credit: {
       author: "Thomas Wolf , www.foto-tw.de",
@@ -274,6 +317,9 @@ export const drives: Drive[] = [
     from: "Trafoi",
     to: "Stelvio Pass",
     kind: "mountain",
+    start: [10.501, 46.546],
+    photoType: "dashcam",
+    photosFrom: 3,
     photos: 75,
     credit: {
       author: "kallerna",
@@ -290,6 +336,7 @@ export const drives: Drive[] = [
     from: "Fusch",
     to: "Kaiser-Franz-Josefs-Höhe",
     kind: "mountain",
+    start: [12.8256, 47.164],
     credit: {
       author: "PantheraLeo1359531",
       licence: "CC BY-SA 4.0",
@@ -305,6 +352,10 @@ export const drives: Drive[] = [
     from: "Cârțișoara",
     to: "Bâlea Lake",
     kind: "mountain",
+    start: [24.617, 45.67],
+    photoType: "dashcam",
+    photosFrom: 10.5,
+    photos: 41,
     credit: {
       author: "Andrei Stroe",
       licence: "CC BY-SA 3.0",
@@ -320,6 +371,9 @@ export const drives: Drive[] = [
     from: "Fort Point",
     to: "Marin Headlands",
     kind: "city",
+    start: [-122.4765, 37.806],
+    photoType: "dashcam",
+    photos: 47,
     credit: {
       author: "Frank Schulenburg",
       licence: "CC BY-SA 4.0",
@@ -335,6 +389,10 @@ export const drives: Drive[] = [
     from: "Glyfada",
     to: "Vouliagmeni",
     kind: "coast",
+    start: [23.7528, 37.8608],
+    photoType: "dashcam",
+    photosFrom: 4.1,
+    photos: 40,
     credit: {
       author: "C messier",
       licence: "CC BY-SA 4.0",
@@ -350,6 +408,9 @@ export const drives: Drive[] = [
     from: "Tokyo Station",
     to: "Tokyo Tower",
     kind: "city",
+    start: [139.765, 35.6813],
+    photoType: "mixed",
+    photos: 37,
     credit: {
       author: "Eric Salard",
       licence: "CC BY-SA 2.0",

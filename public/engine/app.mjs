@@ -117,7 +117,7 @@ $('#explore').onclick=()=>{
   const show=only=>{
     grid.replaceChildren(...trips.filter(t=>!only||t[3].photos).map(trip=>{
       const m=trip[3],b=node('button',{type:'button',className:'drive',onclick:()=>{close();setTrip(trip);$('#start').focus()}});
-      b.append(node('img',{src:'/engine/assets/drives/'+m.id+'.webp',alt:'',width:480,height:270,loading:'lazy',onerror(){this.remove()}}),node('span',{className:'drive-text'},node('strong',{},trip[0]),node('small',{},m.where),node('span',{},m.note),...(m.photos?[node('em',{},m.photos>97?'Real photos all the way':'Real photos on '+m.photos+'% of the road')]:[])));return b
+      b.append(node('img',{src:'/engine/assets/drives/'+m.id+'.webp',alt:'',width:480,height:270,loading:'lazy',onerror(){this.remove()}}),node('span',{className:'drive-text'},node('strong',{},trip[0]),node('small',{},m.where),node('span',{},m.note),node('em',{},m.photos>97?'Real photos all the way':m.photos?'Real photos on about '+m.photos+'% of the road':'3D simulation only, no street photos')));return b
     }));all.setAttribute('aria-pressed',String(!only));real.setAttribute('aria-pressed',String(only))
   };
   const grid=node('div',{className:'drives'}),real=node('button',{type:'button',onclick:()=>show(true)},'With real photos'),all=node('button',{type:'button',onclick:()=>show(false)},'All drives');

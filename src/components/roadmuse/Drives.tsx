@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Camera, Heart, MapPin, Play, Sparkles } from "lucide-react";
+import { Box, Camera, Heart, MapPin, Play, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { drives, type Drive, type DriveKind } from "@/data/drives";
+import { coverage, coverageLabel } from "@/lib/coverage";
 import { setFavorite, useFavorites } from "@/lib/favorites";
 import { cn } from "@/lib/utils";
 import { DriveDetails } from "./DriveDetails";
@@ -74,12 +75,23 @@ function DriveCard({
           <MapPin className="size-3.5 text-primary" aria-hidden />
           {drive.where}
         </span>
-        {drive.photos ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-primary-foreground">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5",
+            coverage(drive) === "full"
+              ? "bg-primary text-primary-foreground"
+              : coverage(drive) === "partial"
+                ? "bg-background/70 text-primary ring-1 ring-primary/60 backdrop-blur-md"
+                : "bg-background/70 text-muted-foreground backdrop-blur-md",
+          )}
+        >
+          {coverage(drive) === "none" ? (
+            <Box className="size-3.5" aria-hidden />
+          ) : (
             <Camera className="size-3.5" aria-hidden />
-            {`Photos · ~${drive.photos}%`}
-          </span>
-        ) : null}
+          )}
+          {coverageLabel(drive)}
+        </span>
       </span>
       <button
         type="button"
@@ -237,6 +249,7 @@ export function Drives() {
         drive={open}
         favorite={!!open && favorites.includes(open.id)}
         onClose={() => setOpen(null)}
+        onOpen={setOpen}
         onStart={(id) => {
           setOpen(null);
           startDrive(id);

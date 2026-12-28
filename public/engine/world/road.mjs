@@ -58,7 +58,10 @@ export class Road{
         float worn=.42+.58*smoothstep(.28,.60,a2.b*.5+a1.r*.3+a3.b*.2),dashL=uLine.z+uLine.w,ds=mod(v,dashL),fw=fwidth(v)*.7;
         float dash=smoothstep(-fw,fw,ds)*(1.-smoothstep(uLine.z-fw,uLine.z+fw,ds));dash=mix(dash,uLine.z/dashL,max(uPass.y,smoothstep(.35,1.2,fw/uLine.z)));
         float solid=max(uSolid,vR.w);vec3 white=vec3(.78,.78,.75),yellow=vec3(.76,.50,.07);float paint=0.;vec3 pc=white;
-        if(vR.z>.5){float c;if(uSolid>.5)c=max(line(u,.12,.11),line(u,-.12,.11));else c=line(u,0.,.13)*mix(dash,1.,solid);paint=c;pc=mix(white,yellow,uLine.x);}
+        bool mid=(vR.z>.5&&vR.z<1.5)||vR.z>2.5;if(mid){float c;if(uSolid>.5)c=max(line(u,.12,.11),line(u,-.12,.11));else c=line(u,0.,.13)*mix(dash,1.,solid);paint=c;pc=mix(white,yellow,uLine.x);}
+        if(vR.z>1.5){ // an avenue: a dashed line between every two lanes of 3.2 m
+          float nl=floor((2.*hw-1.2)/3.2+.5),sh=mod(nl,2.)*1.6,lu=abs(fract((u+sh)/3.2+.5)-.5)*3.2,la=fwidth(u)*.8;
+          float ll=(1.-smoothstep(.055-la,.055+la,lu))*min(1.,.11/(la*2.))*dash*step(mid?1.:-1.,au)*step(au,hw-1.7);if(ll>paint){paint=ll;pc=white;}}
         float e=line(au,hw-.24,.12)*uLine.y*step(2.45,hw);if(e>paint){paint=e;pc=white;}
         col=mix(col,pc,paint*worn*(1.-cr*.6));
         gRough=mix(.95,.80,wt*.8)-paint*.2;
@@ -115,7 +118,7 @@ export class Road{
       for(let q=0;q<K;q++){const o=e*K+q,a=COLS[q],s=Math.abs(a)>1?Math.sign(a)*(hw+(Math.abs(a)-1)*2.4):a*hw,drop=Math.abs(a)>1.3?.16:Math.abs(a)>1?.03:0;
         P[o*3]=px+nx*s-ox;P[o*3+1]=py-s*ti-drop-Math.abs(s)*.012;P[o*3+2]=pz+nz*s-oz;
         const fx=Math.sin(hd),fz=-Math.cos(hd);N[o*3]=nx*ti-fx*dy;N[o*3+1]=1;N[o*3+2]=nz*ti-fz*dy;
-        U[o*2]=s;U[o*2+1]=(i+f)*STEP;Q[o*4]=hw;Q[o*4+1]=tone;Q[o*4+2]=W[k]>=5.4?1:0;Q[o*4+3]=smooth(.012,.022,Math.abs(this.B[i]));
+        U[o*2]=s;U[o*2+1]=(i+f)*STEP;Q[o*4]=hw;Q[o*4+1]=tone;Q[o*4+2]=(W[k]>=5.4&&!(this.F[i]&32)?1:0)+(this.F[i]&16?2:0);Q[o*4+3]=smooth(.012,.022,Math.abs(this.B[i]));
         const V=s<0?VL:VR,vg=V[k*3+1]>0;S[o*3]=vg?lin(V[k*3]):.17;S[o*3+1]=vg?lin(V[k*3+1]):.16;S[o*3+2]=vg?lin(V[k*3+2]):.12;T[o]=tun}
       if(e<rn-1)for(let q=0;q<K-1;q++){const a=e*K+q,b=a+1,d=a+K,h=d+1;I.push(a,b,d,b,h,d)}
     }
@@ -181,13 +184,15 @@ export class Road{
     }
   }
   forget(keep){for(const [c,p] of this.parts)if(!keep.has(c)){p.dispose();this.parts.delete(c);this.data.delete(c)}}
+  /* on an avenue the vehicle keeps the middle of a painted lane; where the number of lanes changes it moves over within 30 m */
+  keep(i){let s=0,c=0;for(let d=-8;d<=8;d++){const j=clamp(i+d,0,this.curve.N-1),w=this.W[j],n=Math.round((w-1.2)/3.2);s+=n%2?3.2*Math.max(1,Math.round(w*.25/3.2)):3.2*(Math.floor(w*.25/3.2)+.5);c++}return Math.min(s/c,this.W[i]/2-1.05)}
   /* where the vehicle is at m metres: its lane, smooth in every value */
   at(m,mode='auto',lead=0){
     const N=this.curve.N,u=clamp(m/STEP,0,N-1.001),i=u|0,f=u-i,h=a=>{const p=a[Math.max(0,i-1)],q=a[i],r=a[Math.min(N-1,i+1)],s=a[Math.min(N-1,i+2)];return q+.5*f*(r-p+f*(2*p-5*q+4*r-s+f*(3*(q-r)+s-p)))};
     const x=h(this.X),z=h(this.Z),y=h(this.Y),a=this.H[i];let d=this.H[Math.min(N-1,i+1)]-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;
     let bend=0,w=0,slope=0;for(let k=-5;k<=5;k++){const j=clamp(i+k,0,N-1),g=Math.exp(-((k-f)**2)/9);bend+=this.B[j]*g;w+=g}bend/=w;
     const s0=this.Y[clamp(i-1,0,N-1)],s1=this.Y[clamp(i+1,0,N-1)],s2=this.Y[clamp(i+2,0,N-1)],g0=(s1-s0)/(2*STEP),g1=(s2-this.Y[i])/(2*STEP);slope=mix(g0,g1,f);
-    const heading=a+d*f,width=mix(this.W[i],this.W[Math.min(N-1,i+1)],f),wide=width>=4.4,off=mode==='bicycle'?Math.max(.4,width/2-.75):mode==='motor_scooter'?width*.27:wide?Math.min(width*.25,width/2-1.05):Math.max(0,width/2-1.6)*.4,lane=(this.left?-1:1)*off,ti=clamp(bend*2.1,-.055,.055);
+    const heading=a+d*f,width=mix(this.W[i],this.W[Math.min(N-1,i+1)],f),wide=width>=4.4,off=mode==='bicycle'?Math.max(.4,width/2-.75):mode==='motor_scooter'?width*.27:this.F[i]&16?mix(this.keep(i),this.keep(Math.min(N-1,i+1)),f):wide?Math.min(width*.25,width/2-1.05):Math.max(0,width/2-1.6)*.4,lane=(this.left?-1:1)*off,ti=clamp(bend*2.1,-.055,.055);
     return {x:x+Math.cos(heading)*lane,y:y-lane*ti-Math.abs(lane)*.012,z:z+Math.sin(heading)*lane,cx:x,cy:y,cz:z,heading,pitch:Math.atan(slope),grade:slope,bank:ti,width,lane,curve:bend,tunnel:!!(this.F[i]&1),bridge:!!(this.F[i]&2)}
   }
   /* metres driven from one frame to the next: grain, dashes and posts that would seem to stand still or run backwards at this pace give way to their mean */

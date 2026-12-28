@@ -1,6 +1,7 @@
 // Map data (OpenFreeMap vector tiles, OpenStreetMap): houses, water, kind of ground. Runs in the worker.
 import {clamp,mix,hash} from './util.mjs';
 import earcut from './earcut.mjs';
+import {LANDMARKS,cityAt,model} from './landmarks.mjs';
 const td=new TextDecoder(),zig=n=>(n>>>1)^-(n&1);
 class Reader{
   constructor(a){this.a=a;this.i=0;this.end=a.length}
@@ -90,15 +91,18 @@ const LOOK={                                             // wall colours, share 
   med:{walls:[[.93,.88,.78],[.95,.92,.86],[.91,.78,.62],[.88,.66,.52],[.94,.84,.66],[.86,.72,.66],[.96,.94,.9]],pitch:.45,roof:[[.62,.36,.25],[.68,.43,.3],[.55,.33,.25]],flat:[[.74,.7,.64],[.66,.6,.54],[.8,.77,.72]],slope:.34,shutter:1},
   alp:{walls:[[.94,.92,.87],[.9,.87,.8],[.5,.34,.22],[.42,.29,.2],[.93,.9,.82]],pitch:.92,roof:[[.36,.3,.27],[.42,.36,.33],[.3,.27,.26],[.46,.3,.24]],flat:[[.55,.54,.52]],slope:.5,shutter:1},
   mild:{walls:[[.9,.87,.8],[.84,.78,.7],[.76,.6,.5],[.93,.92,.88],[.7,.66,.6]],pitch:.8,roof:[[.42,.27,.22],[.34,.32,.33],[.5,.32,.25]],flat:[[.5,.49,.47],[.58,.56,.53]],slope:.62,shutter:.3},
+  /* Paris: pale cut limestone, a top storey and roofs of grey zinc, iron balconies, no shutters */
+  paris:{walls:[[.87,.83,.74],[.84,.80,.71],[.89,.86,.78],[.82,.78,.70],[.86,.81,.72]],pitch:0,roof:[[.42,.45,.49]],flat:[[.42,.45,.49],[.38,.41,.45],[.47,.49,.52]],slope:.3,shutter:0,zinc:[.40,.43,.47]},
   us:{walls:[[.86,.83,.77],[.7,.74,.76],[.9,.89,.86],[.62,.56,.48],[.78,.7,.58]],pitch:.7,roof:[[.34,.33,.33],[.42,.37,.33],[.3,.3,.32]],flat:[[.6,.59,.57]],slope:.4,shutter:.15}
 };
 export async function townCell(env,id){
   const {F,C,H}=env,[z,x,y]=id.split('/').map(Number),[gx,gz,size]=F.tile(z,x,y),d=z-14,t=await vectorTile(env,14,x>>d,y>>d);
   const none={out:{n:0},move:[]};if(!t)return none;
-  const list=t.building.filter(f=>{if(f.p.hide_3d)return false;const a=(f.x0+f.x1)/2,b=(f.z0+f.z1)/2;return a>=gx&&a<gx+size&&b>=gz&&b<gz+size});if(!list.length)return none;
+  const marks=LANDMARKS.map(l=>({...l,x:F.x(l.lon),z:F.z(l.lat)})),mine=marks.filter(l=>l.x>=gx&&l.x<gx+size&&l.z>=gz&&l.z<gz+size);
+  const list=t.building.filter(f=>{if(f.p.hide_3d)return false;const a=(f.x0+f.x1)/2,b=(f.z0+f.z1)/2;return a>=gx&&a<gx+size&&b>=gz&&b<gz+size});if(!list.length&&!mine.length)return none;
   const own=new Set(env.near(gx,gz,gx+size,gz+size,20).map(i=>Math.min(env.chunkOf(i),env.chunkOf(C.N-1))));await Promise.all([...own].map(env.roadChunk));
   const S=await env.sampler(gx-20,gz-20,gx+size+20,gz+size+20,16),fit=env.fitter(gx-20,gz-20,gx+size+20,gz+size+20,1),road=env.near(gx-20,gz-20,gx+size+20,gz+size+20,10);
-  const lon=F.lonOf(gx),lat=F.latOf(gz),alt=S.at(gx+size/2,gz+size/2),look=lon<-50&&lat>20?LOOK.us:lat<44.6&&lat>25&&lon>-12&&lon<45?LOOK.med:alt>650&&lat>44?LOOK.alp:LOOK.mild;
+  const lon=F.lonOf(gx),lat=F.latOf(gz),alt=S.at(gx+size/2,gz+size/2),look=cityAt(lon,lat)==='paris'?LOOK.paris:lon<-50&&lat>20?LOOK.us:lat<44.6&&lat>25&&lon>-12&&lon<45?LOOK.med:alt>650&&lat>44?LOOK.alp:LOOK.mild;
   const pics=new Map(),P=[],N=[],U=[],K=[],I=[];let nv=0;
   const colour=async(a,b)=>{const zz=Math.max(z,17),[i,j]=F.tileAt(zz,a,b),k=i+'/'+j;if(!pics.has(k))pics.set(k,await env.pictureOf(zz,i,j).catch(()=>null));const p=pics.get(k);if(!p||p.src.id==='sat')return null;
     const n=2**p.z,w=p.p.w,dd=p.p.data(),u=((a/F.S+F.x0)*n-p.x)*w|0,v=((b/F.S+F.y0)*n-p.y)*w|0;let r=0,g=0,q=0,c=0;for(let e=-1;e<=1;e++)for(let f=-1;f<=1;f++){const s=(clamp(v+e,0,w-1)*w+clamp(u+f,0,w-1))*4;r+=dd[s];g+=dd[s+1];q+=dd[s+2];c++}return [r/c/255,g/c/255,q/c/255]};
@@ -110,7 +114,8 @@ export async function townCell(env,id){
     const ring=f.rings[0].slice(),n0=ring.length/2;if(n0>1&&Math.abs(ring[0]-ring[ring.length-2])+Math.abs(ring[1]-ring[ring.length-1])<.05)ring.length-=2;
     const n=ring.length/2;if(n<3)continue;let area=0;for(let i=0,j=n-1;i<n;j=i++)area+=ring[j*2]*ring[i*2+1]-ring[i*2]*ring[j*2+1];area/=2;if(Math.abs(area)<7)continue;
     if(area<0){for(let i=0,j=n-1;i<j;i++,j--){let q=ring[i*2];ring[i*2]=ring[j*2];ring[j*2]=q;q=ring[i*2+1];ring[i*2+1]=ring[j*2+1];ring[j*2+1]=q}area=-area}
-    const cx=(f.x0+f.x1)/2,cz=(f.z0+f.z1)/2,seed=hash(Math.round(f.x0*3),Math.round(f.z0*3));
+    const cx=(f.x0+f.x1)/2,cz=(f.z0+f.z1)/2;if(marks.some(l=>Math.hypot(cx-l.x,cz-l.z)<l.clear))continue;   // the monument itself is drawn below, not as a block of flats
+    const seed=hash(Math.round(f.x0*3),Math.round(f.z0*3));
     let hit=false;for(const q of road){if(C.flags[q]&1)continue;if(inRing(ring,C.X[q],C.Z[q])){hit=true;break}const r=C.width[q]/2-.4;for(let i=0;i<n&&!hit;i++)if((ring[i*2]-C.X[q])**2+(ring[i*2+1]-C.Z[q])**2<r*r)hit=true}if(hit)continue;
     let lo=1e9,hi=-1e9;for(let i=0;i<n;i++){let v=S.at(ring[i*2],ring[i*2+1]);if(fit)v=fit(ring[i*2],ring[i*2+1],v);lo=Math.min(lo,v);hi=Math.max(hi,v)}
     let ht=+f.p.render_height||0;if(ht<2.6||ht===5)ht=area<30?2.6:area<70?3.4:look===LOOK.med?6.2+Math.floor(seed*2.4)*2.9:5.6+Math.floor(seed*1.9)*2.7;ht=Math.min(ht,180);
@@ -122,7 +127,7 @@ export async function townCell(env,id){
     // smallest box round the outline; four-cornered enough -> gable
     let bx=null;for(let i=0;i<n;i++){const j=(i+1)%n,ex=ring[j*2]-ring[i*2],ez=ring[j*2+1]-ring[i*2+1],l=Math.hypot(ex,ez);if(l<1.5)continue;const a=ex/l,b=ez/l;let u0=1e9,u1=-1e9,v0=1e9,v1=-1e9;for(let k=0;k<n;k++){const u=ring[k*2]*a+ring[k*2+1]*b,v=-ring[k*2]*b+ring[k*2+1]*a;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v)}const A=(u1-u0)*(v1-v0);if(!bx||A<bx.A)bx={A,a,b,u0,u1,v0,v1}}
     const gable=pitched&&bx&&area/bx.A>.84,shape=gable?[[bx.u0,bx.v0],[bx.u1,bx.v0],[bx.u1,bx.v1],[bx.u0,bx.v1]].map(([u,v])=>[u*bx.a-v*bx.b,u*bx.b+v*bx.a]).flat():ring,m=shape.length/2;
-    let run=0;const parapet=!gable&&!pitched?.5:0;
+    let run=0;const parapet=!gable&&!pitched?.5:0,zinc=look.zinc&&!gable&&ht>=12?look.zinc.map(v=>v*tone):null;   // the top storey of a Paris house is its roof
     // eaves and cornices: the outline moved outwards
     const wider=(R,d)=>{const k=R.length/2,o=[];for(let i=0;i<k;i++){const h=(i+k-1)%k,j=(i+1)%k,nr=(a,b)=>{const x=R[b*2]-R[a*2],y=R[b*2+1]-R[a*2+1],l=Math.hypot(x,y)||1;return [y/l,-x/l]},[ax,az]=nr(h,i),[bx1,bz1]=nr(i,j),c=Math.max(.45,1+ax*bx1+az*bz1);o.push(R[i*2]+(ax+bx1)/c*d,R[i*2+1]+(az+bz1)/c*d)}return o};
     const band=(R,Q,y0,y1,col)=>{const k=R.length/2;for(let i=0;i<k;i++){const j=(i+1)%k,x=Q[j*2]-Q[i*2],y=Q[j*2+1]-Q[i*2+1],l=Math.hypot(x,y);if(l<.1)continue;const nx=y/l,nz=-x/l;
@@ -132,7 +137,9 @@ export async function townCell(env,id){
     if(parapet&&area>14&&n<40){const Q=wider(ring,.20);band(ring,Q,top+.30,top+.52,wc.map(v=>Math.min(1,v*1.04)))}
     for(let i=0;i<m;i++){const j=(i+1)%m,ax=shape[i*2],az=shape[i*2+1],qx=shape[j*2],qz=shape[j*2+1],l=Math.hypot(qx-ax,qz-az);if(l<.05)continue;const nx=(qz-az)/l,nz=-(qx-ax)/l;
       const e=Math.max(1,Math.round(l/3.1))*3.1/l;                             // windows sit on a whole number of bays
-      const a=put(ax,foot,az,nx,0,nz,0,foot-base,wc,seed),b=put(qx,foot,qz,nx,0,nz,l*e,foot-base,wc,seed),c=put(qx,top+parapet,qz,nx,0,nz,l*e,ht+parapet,wc,seed),q=put(ax,top+parapet,az,nx,0,nz,0,ht+parapet,wc,seed);I.push(a,c,b,a,q,c);run+=l}
+      const cut=zinc?3.25:-parapet;
+      const a=put(ax,foot,az,nx,0,nz,0,foot-base,wc,seed),b=put(qx,foot,qz,nx,0,nz,l*e,foot-base,wc,seed),c=put(qx,top-cut,qz,nx,0,nz,l*e,ht-cut,wc,seed),q=put(ax,top-cut,az,nx,0,nz,0,ht-cut,wc,seed);I.push(a,c,b,a,q,c);run+=l;
+      if(zinc){const a2=put(ax,top-cut,az,nx,0,nz,0,ht-cut,zinc,seed),b2=put(qx,top-cut,qz,nx,0,nz,l*e,ht-cut,zinc,seed),c2=put(qx,top+parapet,qz,nx,0,nz,l*e,ht+parapet,zinc,seed),q2=put(ax,top+parapet,az,nx,0,nz,0,ht+parapet,zinc,seed);I.push(a2,c2,b2,a2,q2,c2)}}
     if(gable){
       const long=bx.u1-bx.u0>=bx.v1-bx.v0,w=long?bx.v1-bx.v0:bx.u1-bx.u0,over=look===LOOK.alp?.9:.35,rise=Math.min(w/2*look.slope*(.85+seed*.3),5),W=(u,v)=>[u*bx.a-v*bx.b,u*bx.b+v*bx.a];
       const u0=bx.u0-(long?over*.7:over),u1=bx.u1+(long?over*.7:over),v0=bx.v0-(long?over:over*.7),v1=bx.v1+(long?over:over*.7),drop=rise/(w/2)*over;
@@ -161,7 +168,10 @@ export async function townCell(env,id){
       }else{for(let i=0;i<n;i++)put(ring[i*2],top+(parapet?0:.02),ring[i*2+1],0,1,0,(ring[i*2]-gx),-2-(ring[i*2+1]-gz),rc,seed);for(let i=0;i<tri.length;i+=3)I.push(b0+tri[i],b0+tri[i+1],b0+tri[i+2])}
     }
   }
+  for(const l of mine){const g=model(l),y0=S.at(l.x,l.z);                              // a monument: its own shape, plain stone, no windows
+    for(let i=0;i<g.P.length;i+=3)I.push(put(l.x+g.P[i],y0+g.P[i+1],l.z+g.P[i+2],g.N[i],g.N[i+1],g.N[i+2],(g.P[i]+g.P[i+2])*.4,.04,[g.K[i],g.K[i+1],g.K[i+2]],.5));
+    box.push(l.x-g.wide,l.z-g.wide,l.x+g.wide,l.z+g.wide,y0+g.high)}
   if(!nv)return none;
-  const o={n:nv,box,P:new Float32Array(P),N:new Int8Array(N),U:new Float32Array(U),K:new Uint8Array(K),I:new Uint32Array(I),x:gx,z:gz,size,shutter:look.shutter,med:look===LOOK.med?1:0};
+  const o={n:nv,box,P:new Float32Array(P),N:new Int8Array(N),U:new Float32Array(U),K:new Uint8Array(K),I:new Uint32Array(I),x:gx,z:gz,size,shutter:look.shutter,med:look===LOOK.med||look===LOOK.paris?1:0};
   return {out:o,move:[o.P.buffer,o.N.buffer,o.U.buffer,o.K.buffer,o.I.buffer]}
 }

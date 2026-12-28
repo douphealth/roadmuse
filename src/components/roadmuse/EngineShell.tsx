@@ -309,6 +309,10 @@ export const EngineShell = memo(function EngineShell({ children }: { children: R
           </details>
         </form>
         <div id="dock">
+          <button id="toPhotos" type="button" hidden>
+            <EIcon icon="SkipForward" />
+            <span></span>
+          </button>
           <div className="dockrow">
             <div className="views" role="group" aria-label="View">
               <button type="button" data-view="seat" title="Driver · approximate 3D simulation">

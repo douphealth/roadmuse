@@ -49,7 +49,7 @@ export async function begin(trip){
   const {track,mode,title}=trip,ride=$('#ride'),used=$('#world'),canvas=used.cloneNode(false),intro=$('.intro'),arrival=$('.arrival'),life=new AbortController(),{signal}=life;
   const on=(el,ev,fn,opt)=>(typeof el==='string'?$(el):el).addEventListener(ev,fn,{signal,...opt}),tap=(id,fn)=>on(id,'click',fn);
   const calmMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let view='real',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false;
+  let view='real',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false,bare=false;
   let world=null,old=null,cabin=null,drive=plainDrive(trip),sound=null,facts=null,guide=null,photos=[],real=null,saveID=trip.id??null,trace,over,strip,ran=null,mph=false,B=null,veil=null,leads=null,seen=0,picked=false,C=null,ofWorld=[],ofPhoto=[];
   const S=()=>drive.state,left=()=>track.length-S().m;
   /* for measuring a ride from outside: nothing on the page uses it */
@@ -109,12 +109,14 @@ export async function begin(trip){
   }
 
   /* ---- what is written on the screen ---- */
-  let shownRoad='',shownCue='';
+  let shownRoad='',shownCue='',shownKind='',shownSkip='';
   function write(){
     const s=S(),m=s.m;trace?.(m);strip?.at(m);
-    $('#sceneKind').textContent=view==='real'&&seen>.9?'Street photography · captured moments':'Approximate 3D simulation';
+    const kind=view==='real'&&seen>.9?(real?.film?.blend?.pano===false?'Dashcam photographs · captured moments':'Street photography · captured moments'):'Approximate 3D simulation'+(bare?' · no street photos of this road':'');if(kind!==shownKind)$('#sceneKind').textContent=shownKind=kind;
     $('#speed b').textContent=Math.round(s.v*(mph?2.23694:3.6));
     const e=facts?.edges.find(x=>m>=x.from&&m<x.to),far=view==='real'&&!seen?B?.nextPhotos(real?.cover,m):null,name=(e?.name||profiles[mode].name)+(leap&&performance.now()-leap>600?' · fetching the photos here':view==='real'&&!seen?far==null?' · 3D, no more photos':' · 3D, photos in '+km(Math.max(10,Math.round(far/10)*10)):'');if(name!==shownRoad)$('#roadName').textContent=shownRoad=name;
+    /* in a stretch without photographs the next photographed one is a tap away */
+    {const skip=started&&far!=null&&far>150&&!leap?'Skip to photos · '+km(Math.round(far/50)*50):'';if(skip!==shownSkip){shownSkip=skip;const b=$('#toPhotos');b.hidden=!skip;b.querySelector('span').textContent=skip}}
     const grade=facts?.heights?strip.grade(m):null,g=$('#slope');g.hidden=grade==null||Math.abs(grade)<1.5;if(!g.hidden)g.textContent=(grade>0?'↗ ':'↘ ')+Math.abs(Math.round(grade))+'%';
     const next=track.turns.find(t=>t.at>m+4),near=next&&next.at-m<(mode==='auto'?420:220);
     const text=near?km(Math.max(10,Math.round((next.at-m)/10)*10))+'|'+next.instruction+'|'+(ARROW[next.type]||'Navigation2'):'';
@@ -193,7 +195,9 @@ export async function begin(trip){
     if(trip.local)return;
     const [r,g]=await Promise.all([import('./real.mjs'),import('./guide.mjs')]);if(dead)return;
     real=await r.openReal?.({track,mode,host:$('#real'),ahead:$('#ahead'),signal,seek:jump,pause,onCover(list){strip.cover(list);begun(list)},onCredit(list){ofPhoto=list;named()},onFound(list){photos=list;strip.photos(list);const best=list.find(p=>p.kind==='place');if(best&&!started&&!intro.style.backgroundImage)intro.style.backgroundImage='url("'+encodeURI(best.src)+'")',$('#introCredit').replaceChildren(node('a',{href:best.page,target:'_blank',rel:'noopener',textContent:[best.title,best.author,best.licence].filter(Boolean).join(' · ')}))}});
-    if(dead){real?.dispose?.();return}leads=(await blend()).chooser(real);if(real?.cover)strip.cover(real.cover),begun(real.cover);
+    if(dead){real?.dispose?.();return}leads=(await blend()).chooser(real);
+    /* where full-circle photographs are few, forward (dashcam) ones count too. The road is then looked at piece by piece: only a road that was checked may be called a road without photographs, and such a ride is shown as what it is, the driver's view of the simulation */
+    real.looked?.then(async()=>{if(dead)return;if(real.film.share()<.8)real.free=true;await real.film.street.survey(12).catch(()=>0);if(dead)return;bare=!real.cover?.length&&real.film.street.share().checked>.95;if(bare&&!picked&&view==='real'){view='seat';ride.dataset.view='seat';controls()}lastUI=0;ask()}).catch(()=>{});if(real?.cover)strip.cover(real.cover),begun(real.cover);
     guide=await g.openGuide?.({trip,facts:jobs.facts,photos:()=>photos,strip,signal,seek:jump});controls()
   })().catch(e=>{if(!dead)console.warn('photos',e)});
 
@@ -201,12 +205,13 @@ export async function begin(trip){
     dead=true;wakeful();life.abort();cancelAnimationFrame(frame);
     for(const x of [rear,veil,world,old,cabin,sound,real,guide,strip,drive])try{(x?.dispose||x?.close)?.call(x)}catch(e){console.warn(e)}
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-    document.body.style.overflow='';ride.hidden=true;ride.classList.remove('quiet','playing','simple','photo');$('#sheet').hidden=true;$('#planner').hidden=false;$('#toast').hidden=true;$('#start').focus({preventScroll:true});stop=null
+    document.body.style.overflow='';ride.hidden=true;ride.classList.remove('quiet','playing','simple','photo');$('#sheet').hidden=true;$('#toPhotos').hidden=true;$('#planner').hidden=false;$('#toast').hidden=true;$('#start').focus({preventScroll:true});stop=null
   };
 
   /* ---- buttons, keys, fingers ---- */
   const keys={gas:false,brake:false};
   tap('#play',toggle);tap('#skip',()=>enter(true));tap('#back',stop);tap('#done',stop);
+  tap('#toPhotos',()=>{const far=view==='real'?B?.nextPhotos(real?.cover,S().m):null;if(far!=null)jump(S().m+far+20)});
   tap('#again',()=>{jump(0);lift=0;playing=true;controls()});
   tap('#rate',()=>{pace=(pace+1)%PACES.length;tell();controls()});
   for(const b of ride.querySelectorAll('button[data-view]'))tap(b,()=>setView(b.dataset.view));

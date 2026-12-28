@@ -50,7 +50,7 @@ export function createFilm({track,host,canvas,signal,onCover,onCredit,mapillary=
     get blend(){const p=view?.last,a=view?.at;return p&&a?{mix:a.mix,t:a.t,deep:p.deep,gap:p.gap,pano:p.A.o.pano,one:!!p.one,id:p.A.o.id,next:p.B.o.id,heading:p.A.o.heading,spin:p.A.o.spin}:null},
     /* words for the page */
     share(){const c=street.cover.reduce((s,x)=>s+x.to-x.from,0);return clamp(c/track.length,0,1)},
-    reason(){const s=film.share();return s<.01?'Nobody has shared street photographs of this road yet.':'There are no street photographs right here. They cover '+Math.round(s*100)+' % of this road.'},
+    reason(){const s=film.share();return s<.01?(street.share().checked>.95?'No street photographs of this road were found on Panoramax or KartaView. This is an approximate 3D simulation; the guide shows photographs of places along the way.':'No street photographs found on the part of this road checked so far.'):'There are no street photographs right here. They cover '+Math.round(s*100)+' % of this road.'},
     looked:look,stats:()=>({...view?.stats,cover:street.cover,share:film.share(),film:street.film,fail:street.fail.map(String)}),
     dispose(){dead=true;open=false;view?.dispose();if(own)canvas.remove()}
   };
