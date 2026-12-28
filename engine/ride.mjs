@@ -49,11 +49,11 @@ export async function begin(trip){
   const {track,mode,title}=trip,ride=$('#ride'),used=$('#world'),canvas=used.cloneNode(false),intro=$('.intro'),arrival=$('.arrival'),life=new AbortController(),{signal}=life;
   const on=(el,ev,fn,opt)=>(typeof el==='string'?$(el):el).addEventListener(ev,fn,{signal,...opt}),tap=(id,fn)=>on(id,'click',fn);
   const calmMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let view='seat',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false;
+  let view='real',pace=0,playing=false,dead=false,started=false,lift=calmMotion?0:1,look={yaw:0,pitch:0},hold=null,frame=0,last=0,lastUI=0,quietAt=0,failed=0,unseen=0,hourSet=false,tone=null,toneAt=0,rearOf=null,rear=null,three=null,land=false,leap=0,cut=false;
   let world=null,old=null,cabin=null,drive=plainDrive(trip),sound=null,facts=null,guide=null,photos=[],real=null,saveID=trip.id??null,trace,over,strip,ran=null,mph=false,B=null,veil=null,leads=null,seen=0,picked=false,C=null,ofWorld=[],ofPhoto=[];
   const S=()=>drive.state,left=()=>track.length-S().m;
   /* for measuring a ride from outside: nothing on the page uses it */
-  window.roadmuse&&(window.roadmuse.ride={get state(){return S()},get wish(){return drive.wish},get view(){return view},get seen(){return seen},get started(){return started},get playing(){return playing},get lift(){return lift},get stats(){return real?.film?.stats?.()||null},get fill(){return real?.film?.set!=null?{...real.film.raised&&{}}:null},enter:()=>enter(true),setView:v=>setView(v)});
+  window.roadmuse&&(window.roadmuse.ride={get state(){return S()},get wish(){return drive.wish},get view(){return view},get seen(){return seen},get started(){return started},get playing(){return playing},get lift(){return lift},get stats(){return real?.film?.stats?.()||null},get fill(){return real?.film?.buffer||null},enter:()=>enter(true),setView:v=>setView(v),jump:m=>jump(m),get blend(){return real?.film?.blend||null}});
   /* what the person chose, told to whatever moves the vehicle */
   const tell=()=>{drive.rate(PACES[pace]);drive.calm?.(prefs.calm);drive.drive?.(!!prefs.self);ran=null};
 
@@ -112,6 +112,7 @@ export async function begin(trip){
   let shownRoad='',shownCue='';
   function write(){
     const s=S(),m=s.m;trace?.(m);strip?.at(m);
+    $('#sceneKind').textContent=view==='real'&&seen>.9?'Street photography · captured moments':'Approximate 3D simulation';
     $('#speed b').textContent=Math.round(s.v*(mph?2.23694:3.6));
     const e=facts?.edges.find(x=>m>=x.from&&m<x.to),far=view==='real'&&!seen?B?.nextPhotos(real?.cover,m):null,name=(e?.name||profiles[mode].name)+(leap&&performance.now()-leap>600?' · fetching the photos here':view==='real'&&!seen?far==null?' · 3D, no more photos':' · 3D, photos in '+km(Math.max(10,Math.round(far/10)*10)):'');if(name!==shownRoad)$('#roadName').textContent=shownRoad=name;
     const grade=facts?.heights?strip.grade(m):null,g=$('#slope');g.hidden=grade==null||Math.abs(grade)<1.5;if(!g.hidden)g.textContent=(grade>0?'↗ ':'↘ ')+Math.abs(Math.round(grade))+'%';
@@ -133,7 +134,7 @@ export async function begin(trip){
     if(started&&lift>0)lift=Math.max(0,lift-dt/4.6);
     const run=playing&&lift<.3;if(run!==ran){ran=run;run?drive.play():drive.pause()}
     if(prefs.self)drive.input?.({gas:keys.gas?1:0,brake:keys.brake?1:0});
-    const s=drive.step(dt),inside=(view==='seat'||view==='real')&&cabin;
+    const s=drive.step(dt),inside=view==='seat'&&cabin;
     /* photographs lead where there are good ones; the land fades out and in within a moment */
     const lead=view==='real'&&leads?.(s.m)&&lift<.06?1:0;if(land)world.share?.(view==='real'&&!!real?.thirsty); /* asked for from the start, shown when the flight ends in the vehicle */drive.hold?.(lead&&seen>.4?real.hold(drive.wish):Infinity);seen=calmMotion||!dt?lead:clamp(seen+(lead?dt:-dt)/.55,0,1);if(ride.classList.contains('photo')!==seen>0){ride.classList.toggle('photo',seen>0);seen>0?real.show?.(s.m):real?.hide?.();named()}
     if(!hold){look.yaw*=Math.exp(-dt*3.2);look.pitch*=Math.exp(-dt*3.2)}
