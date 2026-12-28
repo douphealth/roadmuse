@@ -26,8 +26,12 @@ export function follow(items,i,gap,skip=()=>false){
 /* the hand-over between two photographs `gap` metres apart. back = metres by which the next one seems to stand farther back (from depth.mjs).
    During the hand-over the eye sees: metres driven - back * share already handed over. The steepest place of the curve is 1.5 / width, so the width follows from back:
    what one sees never moves with less than a third of the true speed, and never backwards. -> [begin, end] as parts of the gap */
-export function handover(gap,back=0,pano=true){
-  const need=1.5*Math.max(0,back)/.66,w=clamp(Math.max(need/gap,pano?.24:.3),.2,.96),mid=clamp((pano?.5:.56),w/2+.01,.99-w/2);return [mid-w/2,mid+w/2]}
+export function handover(gap,back=0,pano=true,least=0){
+  const need=1.5*Math.max(0,back)/.66,w=clamp(Math.max(need/gap,pano?.24:.3,least),.2,.96),mid=clamp((pano?.5:.56),w/2+.01,.99-w/2);return [mid-w/2,mid+w/2]}
+/* the least part of the gap a hand-over takes where the shape of the roadside is known (trust 0..1). Both photographs then show every wall in the same place,
+   so one may pass into the other slowly: half a second at least and never less than four tenths of the way. A short hand-over is seen as a beat, once for every picture;
+   a long one is not seen at all. Where the shape is not sure it stays short, or one would see double. pace = metres of road for each second */
+export const dwell=(gap,pace,trust=1)=>clamp(Math.max(.42,pace*.5/gap),.24,.72)*clamp(trust,0,1);
 /* metres one seems to have driven at part t of the gap: for the tests, and for the log */
 export const seen=(gap,back,t,[a,b])=>t*gap-back*smooth(t,a,b);
 
@@ -47,3 +51,7 @@ export function leader({need=3,rest=3.2}={}){
 
 /* the turn of a wheel as a camera shows it. More than a third of the distance between two spokes from one frame to the next, and the wheel seems to run backwards */
 export const shownTurn=(turn,period)=>{const most=period*.31,a=Math.abs(turn);return a<=most?turn:Math.sign(turn)*most*(1-.16*Math.min(1,(a-most)/period))};
+
+/* metres the eye travels while the shutter of a film camera is open, at `pace` metres a second: the motion blur of what stands near the road.
+   Nothing at walking pace, a sixtieth of a second from there on, and never more than 38 cm however fast the ride is played */
+export const shutter=pace=>pace>2.5?clamp((pace-2.5)/60,0,.38):0;

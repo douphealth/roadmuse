@@ -135,7 +135,7 @@ export async function begin(trip){
     let photo=0;
     try{
       const eye=inside?cabin.eye:null;
-      if(seen>0){let q=0;try{q=real.render(s.m,dt,{fov:eye?.fov,yaw:eye?eye.yaw:look.yaw,pitch:eye?eye.pitch:look.pitch,roll:eye?.roll||0,speed:s.v,step:ease(seen),cut,...frameOf()})??1;unseen=0;cut=false}catch(e){if(++unseen>5){console.warn('photographs',e);leads=null}}photo=Math.min(ease(seen),q);if(photo>.995)photo=1;if(photo>.5)reflect(now)}
+      if(seen>0){let q=0;try{q=real.render(s.m,dt,{fov:eye?.fov,yaw:eye?eye.yaw:look.yaw,pitch:eye?eye.pitch:look.pitch,roll:eye?.roll||0,speed:s.v,step:ease(seen),cut,calm:prefs.calm,...frameOf()})??1;unseen=0;cut=false}catch(e){if(++unseen>5){console.warn('photographs',e);leads=null}}photo=Math.min(ease(seen),q);if(photo>.995)photo=1;if(photo>.5)reflect(now)}
       if(world){if(land){
         if(inside){cabin.update({drive:s,light:photo>.5?tone||C?.PHOTO_LIGHT||B.PHOTO_LIGHT:world.sun,time:prefs.hour,look},dt);if(lift<.05)cabin.mirrorPass(photo>.5?null:world)}
         const up=eye&&photo>0?real.raised:null,see=up?.pitch?{...eye,pitch:eye.pitch+up.pitch,fov:2*Math.atan(Math.tan(eye.fov*rad/2)*up.near)/rad}:eye;if(photo<1)world.render(s.m,dt,{...shape,drive:s,eye:see,fov:see?.fov,lights:cabin?.lights,overlay:lift<.05&&(inside||photo>0)?r=>{if(photo>0)veil.draw(1-photo);if(inside)cabin.draw(r)}:null});
@@ -164,7 +164,10 @@ export async function begin(trip){
   function size(){world?.resize?.();old?.resize();cabin?.resize(canvas.clientWidth,canvas.clientHeight);real?.resize?.();trace=diagram($('#trace'),track);if(!started)over=diagram($('#overview'),track,{big:true});strip?.resize();lastUI=0;ask()}
   function enter(fast){
     if(started||dead)return;started=true;if(fast)lift=0;intro.classList.add('gone');setTimeout(()=>{if(!dead&&started)intro.hidden=true},calmMotion?0:900);
-    playing=true;last=0;if(trip.offset>80)toast('The road starts '+km(trip.offset)+' from your pin.');controls()
+    playing=true;last=0;
+    /* who had the sound on last time hears it again */
+    if(prefs.sound&&!sound&&typeof AudioContext!=='undefined')import('./sound.mjs').then(m=>m.createSound({mode,facts})).then(x=>{if(dead||sound){(x.close||x.dispose)?.call(x);return}sound=x;hear();controls()}).catch(()=>{});
+    if(trip.offset>80)toast('The road starts '+km(trip.offset)+' from your pin.');controls()
   }
   strip=timeline($('#strip'),track,{seek:jump});size();
   const drawn=performance.now();(function draw(){if(started||dead)return;const p=calmMotion?1:clamp((performance.now()-drawn)/2400,0,1);over?.(null,ease(p));if(p<1)requestAnimationFrame(draw)})();
@@ -208,7 +211,7 @@ export async function begin(trip){
   tap('#sound',async()=>{
     if(sound){(sound.close||sound.dispose)?.call(sound);sound=null}
     else try{const m=await import('./sound.mjs');sound=await m.createSound({mode,facts})}catch{toast('Sound is not available in this browser.')}
-    controls()
+    prefs.sound=!!sound;keep();controls()
   });
   tap('#full',()=>(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>toast('Full screen is not available here.')));
   on(document,'fullscreenchange',()=>{$('#full').innerHTML=icon(document.fullscreenElement?'Minimize':'Maximize');size()});

@@ -163,7 +163,7 @@ $('#file').onchange=async e=>{
   }catch(e){status('Import failed. '+(e instanceof SyntaxError?'Select a valid GPX or GeoJSON file.':e.message))}
 }
 
-/* Lovable build: lets the page around the planner choose a drive, start it, or open the sample. */
+/* Lets the page around the planner choose a drive, start it, or open the sample. */
 window.roadmuse={
   pick(id,go){const t=trips.find(t=>t[3].id===id);if(!t)return false;setTrip(t);if(go)$('#plan').requestSubmit();else $('#start').focus({preventScroll:true});return true},
   demo,

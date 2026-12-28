@@ -139,7 +139,7 @@ dialog.wide-modal{width:min(920px,95vw)}
 @media(max-width:600px){#body .photos .chip{padding:0 6px;font-size:13px}.photos{gap:4px}#body .photos button:last-child{flex:1.55}.photos>span{font-size:13px}#body .hint{font-size:13px}}
 .photoWrap{position:relative}.photoToggle{position:absolute;top:10px;right:10px;padding:0 12px;font-size:13px;border-radius:20px;min-height:37px}.photos button:disabled{cursor:default}
 
-/* Lovable build: entrance of the first screen and the hint to scroll */
+/* Entrance of the first screen and the hint to scroll */
 @keyframes rm-in{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes rm-zoom{from{transform:scale(1.07)}to{transform:none}}
 .cover img{animation:rm-zoom 2.4s cubic-bezier(.2,.7,.2,1) both}
