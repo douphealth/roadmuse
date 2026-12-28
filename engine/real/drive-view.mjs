@@ -7,7 +7,7 @@
    fov = degrees, upright; yaw right +, pitch up +, roll clockwise +, in radians: the same as cabin.eye. Without fov the view chooses its own frame. */
 import {delta,rad,clamp} from '../geo.mjs';
 import {GW,GH,directions} from './shape.mjs';
-import {spacing,follow,handover,limit,leader,smooth,FAR,reach,held,dwell,shutter} from './chain.mjs';
+import {spacing,follow,handover,limit,leader,smooth,FAR,reach,held,dwell,shutter,sweeper} from './chain.mjs';
 import {createPictures} from './pictures.mjs';
 const SEE=`precision highp float;uniform float early;
 uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb,wa,wb;uniform vec2 fine2,rim2;uniform vec3 ga,gb,pa,pb;uniform mat3 ma,mb;uniform float mixv,fade,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
@@ -31,8 +31,8 @@ vec4 see(sampler2D t,sampler2D h,vec4 f,vec4 w,float s,float o,mat3 M,vec3 P,vec
   return vec4(texture2D(t,vec2(q.x*.5+.5,.5-q.y*.5)).rgb,k);
 }
 uniform sampler2D tc;uniform vec4 fc;uniform mat3 mc;uniform vec3 gc,pc;uniform float third;
-uniform vec3 rush; /* the way the eye travels while the shutter of a film camera is open, in metres: what stands near the road is drawn out along it, what is far stays sharp. Four looks, each picture point at its own place on that way, so there is fine grain and no double edge. Zero: one look */
-vec4 both(vec3 X,float seenA){vec4 a,b;if(dot(rush,rush)>1e-6){vec3 n=normalize(X);float j=fract(sin(dot(n.xy*1200.+n.z*311.,vec2(12.9898,78.233)))*43758.5453);a=vec4(0.);b=vec4(0.);for(int i=0;i<4;i++){vec3 Y=X+rush*((float(i)+j)*.25-.5);a+=see(ta,ha,fa,wa,fine2.x,rim2.x,ma,pa,Y);b+=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,Y);}a*=.25;b*=.25;}else{a=see(ta,ha,fa,wa,fine2.x,rim2.x,ma,pa,X);b=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,X);}if(fa.x<.5&&fb.x<.5){/* near the one camera its own picture shows the hidden road well enough, unless a wall stands there */float wall=smoothstep(-1.5,-.6,X.y);a.a=mix(a.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pb.xz))));b.a=mix(b.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pa.xz))));}a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=(1.-mixv*b.a)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,wa,0.,.93,mc,pc,X);float qa=ka+a.a*.3*hole,qb=kb+b.a*.3*hole;return vec4(mix((a.rgb*qa+b.rgb*qb)/max(qa+qb,1e-4),c.rgb*gc,hole*smoothstep(.02,.9,c.a)),1.);}
+uniform float looks;uniform vec3 rush; /* the way the eye travels while the shutter of a film camera is open, in metres: what stands near the road is drawn out along it, what is far stays sharp. Up to four looks, each picture point at its own place on that way, so there is fine grain and no double edge. Zero: one look */
+vec4 both(vec3 X,float seenA){vec4 a,b;if(dot(rush,rush)>1e-6){vec3 n=normalize(X);float j=fract(sin(dot(n.xy*1200.+n.z*311.,vec2(12.9898,78.233)))*43758.5453);a=vec4(0.);b=vec4(0.);for(int i=0;i<4;i++){if(float(i)>=looks)break;vec3 Y=X+rush*((float(i)+j)/looks-.5);a+=see(ta,ha,fa,wa,fine2.x,rim2.x,ma,pa,Y);b+=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,Y);}a/=looks;b/=looks;}else{a=see(ta,ha,fa,wa,fine2.x,rim2.x,ma,pa,X);b=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,X);}if(fa.x<.5&&fb.x<.5){/* near the one camera its own picture shows the hidden road well enough, unless a wall stands there */float wall=smoothstep(-1.5,-.6,X.y);a.a=mix(a.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pb.xz))));b.a=mix(b.a,1.,apart*max(wall,smoothstep(12.,16.,length(X.xz-pa.xz))));}a.rgb*=ga;b.rgb*=gb;float kb=mix(1.,mixv,seenA*(fa.x<.5?a.a:1.))*b.a,ka=(1.-mixv*b.a)*a.a*seenA;float hole=1.-smoothstep(.05,.5,ka+kb);if(hole>0.&&third>.5&&X.y<-.4){vec4 c=see(tc,ha,fc,wa,0.,.93,mc,pc,X);float qa=ka+a.a*.3*hole,qb=kb+b.a*.3*hole;return vec4(mix((a.rgb*qa+b.rgb*qb)/max(qa+qb,1e-4),c.rgb*gc,hole*smoothstep(.02,.9,c.a)),1.);}
   if(ka+kb<.05){ka+=a.a*.3;kb+=b.a*.3;}return vec4((a.rgb*ka+b.rgb*kb)/max(ka+kb,1e-4),ka+kb);}
 vec4 out4(vec3 col,vec2 v){vec2 q=v*vec2(.82,.9);return vec4(col*(1.-.13*dot(q,q))*fade,1.);}
 `;
@@ -61,7 +61,7 @@ const FS2='#extension GL_OES_standard_derivatives : enable\n'+SEE+`varying vec3 
   float skin=(1.-smoothstep(.008,.03,abs(dot(n,a))))*early*(1.-open);if(skin>0.){vec4 b=see(tb,hb,fb,wb,fine2.y,rim2.y,mb,pb,o*150.);c.rgb=mix(c.rgb,b.rgb*gb,skin*smoothstep(.1,.5,b.a));}
   vec3 e=X*cam;vec2 v=e.xy/fov/max(e.z,.01);if(c.a<.02||fa.x>.5&&c.a<.3)discard;gl_FragColor=out4(c.rgb,v);}`;
 const ONE=[1,1,1],NOX=[0,0,1,1];
-const NAMES=['ta','tb','ha','hb','fa','fb','wa','wb','pa','pb','ma','mb','fine2','rim2','mixv','fade','fov','cam','high','wide','early','ga','gb','tc','fc','mc','pc','gc','third','apart','rough','rush'];
+const NAMES=['ta','tb','ha','hb','fa','fb','wa','wb','pa','pb','ma','mb','fine2','rim2','mixv','fade','fov','cam','high','wide','early','ga','gb','tc','fc','mc','pc','gc','third','apart','rough','rush','looks'];
 /* small matrix sums without new arrays: rows first */
 const turnTo=(o,yaw,pitch,roll)=>{const c=Math.cos(yaw),s=Math.sin(yaw),q=Math.cos(pitch),p=Math.sin(pitch),r=Math.cos(roll),t=Math.sin(roll),a=-p*s,b=-p*c;o[0]=c*r-a*t;o[1]=-q*t;o[2]=-s*r-b*t;o[3]=c*t+a*r;o[4]=q*r;o[5]=-s*t+b*r;o[6]=q*s;o[7]=p;o[8]=q*c;return o};
 const mul=(o,A,B)=>{for(let i=0;i<9;i+=3)for(let j=0;j<3;j++)o[i+j]=A[i]*B[j]+A[i+1]*B[j+3]+A[i+2]*B[j+6];return o},mulT=(o,A,B)=>{for(let i=0;i<3;i++)for(let j=0;j<3;j++)o[i*3+j]=A[i]*B[j]+A[i+3]*B[j+3]+A[i+6]*B[j+6];return o}; /* mulT: the first one turned back */
@@ -228,9 +228,10 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   const E9=F9(),MA=F9(),MB=F9(),MC=F9(),PA=F3(),PB=F3(),PC=F3(),RU=F3(),C9=F9(),G9=F9(),GA=F3(),GB=F3();
   const rough=v=>{/* metres for each frame against the size of the grain: 6, 32 and 140 cm */const d=v*tact;return [1-smooth(d,.018,.05),1-smooth(d,.09,.26),1-smooth(d,.4,1.1)]};
   /* the size of the picture inside follows from how long a frame takes: motion comes before sharpness */
-  let scale=1,slow=0,fast=0,tact=1/60,lifts=0,sweep=!phone&&quality!=='low'&&!matchMedia('(prefers-reduced-motion: reduce)').matches; /* sweep: the blur of motion costs four looks for each picture point. A phone goes without, and so does a machine that falls behind: it gives that up before it gives up sharpness */
+  let scale=1,slow=0,fast=0,tact=1/60,lifts=0,told=null;const sweep=sweeper({phone,allowed:quality!=='low'&&!matchMedia('(prefers-reduced-motion: reduce)').matches,known:(()=>{try{return localStorage.getItem('rm.sweep')}catch{return null}})()}); /* the blur of motion has to be earned, see chain.mjs; what a phone found out about itself is kept for the next ride */
   function adapt(dt){if(!(dt>0)||dt>.4||document.hidden)return;tact+=(Math.min(dt,.05)-tact)*.05;if(dt>1/36)slow++;else slow=Math.max(0,slow-.4);if(dt<1/52)fast++;else fast=Math.max(0,fast-8);
-    if(slow>26&&sweep){sweep=false;slow=0;fast=0}else if(slow>26&&scale>.55){scale=Math.max(.5,scale*.84);slow=0;fast=0;api.resize()}else if(fast>900&&scale<1&&lifts<3){scale=Math.min(1,scale*1.1);lifts++;fast=0;api.resize()}}
+    if(scale>=1){const was=sweep.on;sweep.frame(dt,pace>4&&fade>=1);if(was&&!sweep.on){slow=0;fast=0}if(sweep.verdict!==told){told=sweep.verdict;try{localStorage.setItem('rm.sweep',told)}catch{}}}
+    if(slow>26&&scale>.55){scale=Math.max(.5,scale*.84);slow=0;fast=0;api.resize()}else if(fast>900&&scale<1&&lifts<3){scale=Math.min(1,scale*1.1);lifts++;fast=0;api.resize()}}
   const api={canvas,stats,raised,mounts,links,get scale(){return scale},get lost(){return lost},get credit(){return shown?.credit||null},get frame(){return shown?.o||null},flat(m){const r=street.run(m);return !!r&&!r.pano},
     behind(){const e=shown;return e?.back?(e.mirror??={image:e.back,kind:'round',turn:delta(track.bearing(e.m,14)-(e.o.heading??0)),horizon:.5,id:e.o.id}):null},
     /* a small copy of the view ahead, for the light in the vehicle */
@@ -271,7 +272,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
       if(p.cut){const k=.17,on=L*.85;turnTo(E9,k*Math.tanh(e/k),0,0);mulT(MA,E9,p.Y);turnTo(E9,k*Math.tanh((e-p.psi)/k),0,0);mulT(MB,E9,p.Y);const c=Math.cos(p.yaw0),q=Math.sin(-p.yaw0);back3(PA,MA,-q*on*t,0,-c*on*t);back3(PB,MB,q*on*(1-t),0,c*on*(1-t))}
       else{back3(PA,MA,-ex,-ey,-ez);back3(PB,MA,T[0]-ex,T[1]-ey,T[2]-ez)}
       /* which way the eye travels, as the picture sees it, and how far while the shutter is open */
-      {const far=sweep&&!cam.calm&&scale>=1?shutter(pace):0;if(far>0){if(one){const a=e*.5-p.yaw0;back3(RU,MA,Math.sin(a),0,Math.cos(a))}else{RU[0]=PB[0]-PA[0];RU[1]=PB[1]-PA[1];RU[2]=PB[2]-PA[2]}const l=Math.hypot(RU[0],RU[1],RU[2]);if(l>1e-4){RU[0]*=far/l;RU[1]*=far/l;RU[2]*=far/l}else RU[0]=RU[1]=RU[2]=0}else RU[0]=RU[1]=RU[2]=0}
+      {const far=sweep.on&&!cam.calm&&scale>=1?shutter(pace):0;if(far>0){if(one){const a=e*.5-p.yaw0;back3(RU,MA,Math.sin(a),0,Math.cos(a))}else{RU[0]=PB[0]-PA[0];RU[1]=PB[1]-PA[1];RU[2]=PB[2]-PA[2]}const l=Math.hypot(RU[0],RU[1],RU[2]);if(l>1e-4){RU[0]*=far/l;RU[1]*=far/l;RU[2]*=far/l}else RU[0]=RU[1]=RU[2]=0}else RU[0]=RU[1]=RU[2]=0}
       PA[1]+=drop;PB[1]+=drop;
       api.last=p;api.at={t,mix,ex,ez,e};
       /* each camera sets its own brightness. On the way from A to B both are shown with the brightness that lies between them, so nothing flickers when they change places */
@@ -281,7 +282,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
       const high=(A.o.pano?2.3:1.45)-drop,grit=rough(pace),bend=Math.max(smooth(Math.abs(p.psi),.26,.42),deep?0:1),dist=one?10:p.gap;
       for(const g of deep?[flatP,deepP]:[flatP]){const u=g.u;gl.useProgram(g.p);
         gl.uniform1f(u.third,C3?1:0);if(C3){gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,C3.tex.t);gl.uniform4f(u.fc,0,street.hood(C3.o),(C3.o.spin||0)/360,street.hood(C3.o,true));gl.uniformMatrix3fv(u.mc,false,flip(G9,MC));gl.uniform3fv(u.pc,PC);gl.uniform3fv(u.gc,C3.gain||A.gain||ONE)}
-        gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C9);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.apart,Math.max(bend,smooth(dist,12,17)));gl.uniform1f(u.fade,1);gl.uniform3f(u.rough,grit[0],grit[1],grit[2]);gl.uniform3fv(u.rush,RU);gl.uniform1f(u.early,Math.min(1,Math.max(0,t)*5));
+        gl.uniform2f(u.fov,f.fx,f.fy);gl.uniformMatrix3fv(u.cam,false,C9);gl.uniform1f(u.mixv,mix);gl.uniform1f(u.apart,Math.max(bend,smooth(dist,12,17)));gl.uniform1f(u.fade,1);gl.uniform3f(u.rough,grit[0],grit[1],grit[2]);gl.uniform3fv(u.rush,RU);gl.uniform1f(u.looks,sweep.looks);gl.uniform1f(u.early,Math.min(1,Math.max(0,t)*5));
         gl.uniform2f(u.fine2,A.hd?A.hdIn:0,B.hd?B.hdIn:0);gl.uniform2f(u.rim2,.93,B===A?.93:.35+.58*smooth(t,.45,1)); /* a windscreen picture seen from behind its own camera covers only the middle: it comes in without an edge */
         for(const [n,q,base,M,P,G] of [['a',A,0,MA,PA,GA],['b',B,1,MB,PB,GB]]){const o=q.o,l=lens(q);gl.activeTexture(gl.TEXTURE0+base);gl.bindTexture(gl.TEXTURE_2D,q.tex?.t||blank);gl.activeTexture(gl.TEXTURE2+base);gl.bindTexture(gl.TEXTURE_2D,q.hd?.t||blank);
           gl.uniform4f(u['f'+n],o.pano?0:1,o.pano?street.hood(o):l.tw,o.pano?(o.spin||0)/360:l.th,o.pano?street.hood(o,true):n==='a'||q.o.seq===A.o.seq?p.h:l.h);gl.uniform3fv(u['g'+n],G);gl.uniform4fv(u['w'+n],q.hdBox||NOX);gl.uniformMatrix3fv(u['m'+n],false,flip(G9,M));gl.uniform3fv(u['p'+n],P)}

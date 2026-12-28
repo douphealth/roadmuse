@@ -66,7 +66,13 @@ export async function begin(trip){
   const wait=(text,part)=>{$('#introText').textContent=text;if(part!=null)$('#introBar').style.setProperty('--part',part)};wait('Reading the road',.04);
 
   /* ---- controls ---- */
-  function controls(){
+  /* a phone does not dim or lock its screen while the ride runs; it may again as soon as the ride pauses or ends */
+  let awake=null,waking=false;
+  const wakeful=()=>{const want=playing&&!dead&&!document.hidden;
+    if(want&&!awake&&!waking&&navigator.wakeLock){waking=true;navigator.wakeLock.request('screen').then(l=>{waking=false;awake=l;l.addEventListener('release',()=>{if(awake===l)awake=null});wakeful()}).catch(()=>{waking=false})}
+    else if(!want&&awake){const l=awake;awake=null;l.release().catch(()=>{})}};
+  on(document,'visibilitychange',wakeful);
+  function controls(){wakeful();
     $('#play').innerHTML=icon(playing?'Pause':left()<1?'RotateCcw':'Play');$('#play').setAttribute('aria-label',playing?'Pause':'Play');
     $('#rate').textContent=PACES[pace]+'×';
     for(const b of ride.querySelectorAll('[data-view]'))if(b!==ride)b.setAttribute('aria-pressed',String(b.dataset.view===view));
@@ -191,7 +197,7 @@ export async function begin(trip){
   })().catch(e=>{if(!dead)console.warn('photos',e)});
 
   stop=()=>{
-    dead=true;life.abort();cancelAnimationFrame(frame);
+    dead=true;wakeful();life.abort();cancelAnimationFrame(frame);
     for(const x of [rear,veil,world,old,cabin,sound,real,guide,strip,drive])try{(x?.dispose||x?.close)?.call(x)}catch(e){console.warn(e)}
     if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
     document.body.style.overflow='';ride.hidden=true;ride.classList.remove('quiet','playing','simple','photo');$('#sheet').hidden=true;$('#planner').hidden=false;$('#toast').hidden=true;$('#start').focus({preventScroll:true});stop=null
@@ -272,7 +278,7 @@ export async function begin(trip){
     const raw=gl.getContext(),dot=new Uint8Array(4),drawn=()=>raw.readPixels(0,0,1,1,raw.RGBA,raw.UNSIGNED_BYTE,dot),tick=()=>new Promise(r=>{const t=performance.now();drawn();requestAnimationFrame(()=>r(performance.now()-t));setTimeout(()=>r(200),200)});
     if(cabin)try{cabin.mirrorPass(world);cabin.mirrorPass(null);world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:0,overlay:r=>{veil.draw(.5);cabin.draw(r)}});await tick();veil.clear();cabin.draw(gl);await tick()}catch(e){console.warn('warm',e)}
     far?.done();near?.done();
-    for(let calm=0;!dead&&(calm<3||world.ready(0)<.8)&&performance.now()-shown<9000;){world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:1});wait('Laying the road',.6+.38*world.ready(0));calm=await tick()<50?calm+1:0;if(calm>2)await new Promise(r=>setTimeout(r,60))}
+    for(let calm=0;!dead&&!started&&(calm<3||world.ready(0)<.8)&&performance.now()-shown<9000;){world.render(0,0,{view:'seat',look,time:prefs.hour,speed:0,lift:1});wait('Laying the road',.6+.38*world.ready(0));calm=await tick()<50?calm+1:0;if(calm>2)await new Promise(r=>setTimeout(r,60))}
     land=true;
     if(dead)return
   }catch(e){

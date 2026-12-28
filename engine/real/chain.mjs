@@ -55,3 +55,21 @@ export const shownTurn=(turn,period)=>{const most=period*.31,a=Math.abs(turn);re
 /* metres the eye travels while the shutter of a film camera is open, at `pace` metres a second: the motion blur of what stands near the road.
    Nothing at walking pace, a sixtieth of a second from there on, and never more than 38 cm however fast the ride is played */
 export const shutter=pace=>pace>2.5?clamp((pace-2.5)/60,0,.38):0;
+
+/* May what stands near the road be blurred by motion? It costs several looks for each picture point, so it has to be earned.
+   A computer has it from the start, with 4 looks. A phone first has to show six seconds of smooth frames while it drives; then it tries the blur with 2 looks,
+   and if frames drop during that trial it goes without, on this device for good (verdict 'no', which the caller keeps; known = what was kept).
+   Whoever falls behind later gives the blur up before giving up sharpness. frame(dt, moving) once per picture, moving = the blur would show now. */
+export function sweeper({phone=false,allowed=true,known=null}={}){
+  let on=allowed&&known!=='no'&&(!phone||known==='yes'),trial=allowed&&phone&&known==null,good=0,probe=0,drops=0,slow=0;
+  const s={looks:phone?2:4,verdict:null,get on(){return on},get trying(){return probe>0},
+    frame(dt,moving=true){
+      if(!(dt>0)||dt>.4||!moving)return on;
+      if(on){
+        if(dt>1/36)slow++;else slow=Math.max(0,slow-.4);
+        if(probe>0){probe--;if(dt>1/45)drops++;if(drops>=5){on=false;probe=0;s.verdict='no'}else if(!probe)s.verdict='yes'}
+        if(on&&slow>26){on=false;slow=0;probe=0;if(phone)s.verdict='no'}
+      }else if(trial){good=dt<1/55?good+1:Math.max(0,good-40);if(good>=360){trial=false;on=true;probe=150;drops=0;slow=0}}
+      return on}};
+  return s
+}
