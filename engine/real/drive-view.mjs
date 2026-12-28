@@ -7,7 +7,7 @@
    fov = degrees, upright; yaw right +, pitch up +, roll clockwise +, in radians: the same as cabin.eye. Without fov the view chooses its own frame. */
 import {delta,rad,clamp} from '../geo.mjs';
 import {GW,GH,directions} from './shape.mjs';
-import {spacing,follow,handover,limit,leader,smooth,FAR,reach,held,dwell,shutter,sweeper} from './chain.mjs';
+import {spacing,follow,handover,limit,leader,smooth,FAR,reach,held,dwell,shutter,sweeper,strips,mirror} from './chain.mjs';
 import {createPictures} from './pictures.mjs';
 const SEE=`precision highp float;uniform float early;
 uniform sampler2D ta,tb,ha,hb;uniform vec4 fa,fb,wa,wb;uniform vec2 fine2,rim2;uniform vec3 ga,gb,pa,pb;uniform mat3 ma,mb;uniform float mixv,fade,apart; /* apart: the two pictures stand too far from each other (or turn too much) for one to show the road which the car of the other hides. Then the road just in front of that car is drawn out over the place */
@@ -124,7 +124,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   const release=t=>{if(!t)return;if(pool.length>3)gl.deleteTexture(pool.shift().t);pool.push(t)};
   const free=e=>{e.gone=true;release(e.tex);release(e.hd);release(e.coming?.to);e.coming?.strips.forEach(s=>s.close());e.tex=e.hd=e.coming=null;e.back?.close();e.back=null;e.view?.close();e.view=null};
   const byId=id=>{for(const e of links)if(e.o.id===id)return e;return before?.o.id===id?before:null};
-  function request(e){const o=e.o,small=!e.tex&&o.by==='Panoramax'&&e.hurry?street.picture(o).replace(/sd\.jpg$/,'thumb.jpg'):null;asks({ask:{id:o.id,url:street.picture(o),small,crop:street.crop(o),pano:o.pano,spin:o.spin||0,rank:links.indexOf(e),deep:!!depth&&!street.quiet(o)}})}
+  function request(e){const o=e.o,small=!e.tex&&o.by==='Panoramax'&&e.hurry?street.picture(o).replace(/sd\.jpg$/,'thumb.jpg'):null;asks({ask:{id:o.id,url:street.picture(o),small,crop:street.crop(o),pano:o.pano,spin:o.spin||0,rank:links.indexOf(e),back:mirror(phone),deep:!!depth&&!street.quiet(o)}})}
   const order=()=>asks({ranks:links.map((e,i)=>[e.o.id,i])});
   function got(m){if(dead)return;if(m.kb!=null){stats.kb+=m.kb;return}if(m.flow){stats.rate=m.flow;return}const e=byId(m.id);
     if(m.bad){if(e&&!e.gone){e.bad=true;stats.failed++;leave(e)}return}
@@ -166,7 +166,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   const earlier=m=>{if(!row)return false;for(let k=links[0].i-1;k>=0&&row.items[k].m>m-FAR;k--)if(row.items[k].m<=m)return !skip(row.items[k]);return false};
   /* a picture that does not come or comes too late leaves the chain; its neighbours close the gap. The pair one is driving in is never touched */
   function leave(e){bad.add(e.o.id);const i=links.indexOf(e);if(i<0||pair&&(pair.A===e||pair.B===e))return;stats.skipped++;links.splice(i,1);free(e);if(i>0&&links[i]){if(links[i].m-links[i-1].m>FAR+6)trim(i);else shapeOf(links[i-1],links[i])}order()}
-  let leapt=-1e9,pace=0,lastM=-1,lastT=0,begun=0,most=ahead||held(phone),wide=9;
+  let blending=false,leapt=-1e9,pace=0,lastM=-1,lastT=0,begun=0,most=ahead||held(phone),wide=9;
   function extend(m){
     if(performance.now()-leapt<160)return; /* a finger that is still pulling along the line: ask for nothing until it rests */
     lists();let changed=false;
@@ -189,7 +189,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
   function step(m,speed){
     const now=performance.now();if(dead||lost)return;if(!(W>2)&&(canvas.clientWidth||canvas.parentElement?.clientWidth))api.resize(); /* a new size takes 50 ms: before anything moves, never when the photographs appear */if(now-stepped<3&&m===lastM)return;const dt=lastT?Math.min(.25,(now-lastT)/1000):0;stepped=lastT=now;
     if(speed!=null)pace=speed;else if(dt>0){const d=m-lastM;if(lastM>=0&&d>=0&&d<8+dt*90)pace+=(d/dt-pace)*Math.min(1,dt*3)}lastM=m;
-    extend(m);upload(fill.metres<pace*1.2&&!leads.on?2:1);measure(m);
+    extend(m);upload(strips({ready:fill.metres,pace,lead:leads.on,blending}));blending=false;measure(m);
     const fine=quick(),still=pace<.3;for(let i=0;i<links.length&&i<4;i++){const e=links[i];if(!e.ready)break;if(still?i<1&&!thrifty()&&quality!=='low'&&data!=='plain':fine&&i>0)sharpen(e,still)}
     const last=fill.end&&row.to>=track.length-40,off=!programs()||!links.length||m<links[0].m-(links[0].i||!links[0].o.pano?3:14);leads.step(dt,{ready:off?0:!links[0].i&&m<links[0].m?Math.max(fill.metres,fill.links>=3?30:0):fill.end&&!last?fill.metres-pace*.5:fill.metres,links:fill.links,speed:pace,end:last&&!off,eager:!off&&now-leapt>1100&&now-leapt<4000})}
 
@@ -258,7 +258,7 @@ export function createDriveView(canvas,track,street,{onFrame,quality='auto',ahea
         else if(before?.tex)pair=pair&&pair.one&&pair.A===before?pair:alone(before);
         else if(B)pair=alone(B);else pair=null}
       const has=!!pair;fade=cam.cut&&has?1:clamp(fade+(has?dt*4:-dt*4),0,1);if(!has)return 0;
-      const p=pair;A=p.A;B=p.B;const s=p.s,deep=p.deep,one=!!p.one;let t=one?0:clamp((m-A.m)/p.gap,-.3,1.35);const mix=one?0:smooth(t,p.a,p.b);
+      const p=pair;A=p.A;B=p.B;const s=p.s,deep=p.deep,one=!!p.one;let t=one?0:clamp((m-A.m)/p.gap,-.3,1.35);const mix=one?0:smooth(t,p.a,p.b);blending=mix>.02&&mix<.98;
       const top=mix>.5?B:A;if(top!==shown){shown=top;if(!top.credit)street.credit(top.o).then(c=>{top.credit=c;if(shown===top)onFrame?.(top.o,c)});else onFrame?.(top.o,top.credit)}
       for(const e of one?[A]:[A,B])if(e.hd){e.hdIn=Math.min(1,(e.hdIn||0)+dt*4);if(e.small&&e.hdIn>=1){release(e.tex);e.tex=e.hd;e.hd=null;e.small=false}}
       for(const k of mounts.values())if(k.to){const e=1-Math.exp(-dt*.7);k.h+=(k.to.h-k.h)*e;k.yaw0+=(k.to.yaw0-k.yaw0)*e}

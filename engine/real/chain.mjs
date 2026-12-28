@@ -17,6 +17,12 @@ export function spacing({speed=10,rate=0,size=250,work=.25,thrifty=false,least=9
    so that a line that stalls for some seconds does not slow the ride, also at four times the speed. A phone holds fewer: its memory is small */
 export const reach=pace=>clamp(pace*16,220,1700);
 export const held=phone=>phone?11:18;
+/* how many strips of a coming photograph are handed to the graphics card in this frame. Each takes a moment in which no frame can be drawn,
+   and that moment is seen most while one photograph passes into the next. So: two while the photographs do not lead yet and little is there,
+   none during a hand-over as long as six seconds of road are ready ahead, and one otherwise. ready = metres, pace = metres of road for each second */
+export const strips=({ready=0,pace=0,lead=false,blending=false}={})=>!lead&&ready<pace*1.2?2:blending&&lead&&ready>Math.max(40,pace*6)?0:1;
+/* the width of the small picture that stands in the mirrors, in picture points: a phone shows it small, and a quarter of the points is a quarter of the wait when it changes */
+export const mirror=phone=>phone?512:1024;
 
 /* the next photograph after place i in a list sorted by metre: the first that is far enough, never farther than FAR if there is one before that. -1 = the list ends */
 export function follow(items,i,gap,skip=()=>false){
