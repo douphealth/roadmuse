@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Path} from '../public/engine/geo.mjs';
 import {createDrive} from '../public/engine/drive.mjs';
-import {spacing,follow,handover,seen,limit,leader,shownTurn,FAR,reach,held,dwell} from '../public/engine/real/chain.mjs';
+import {spacing,follow,handover,seen,limit,leader,shownTurn,FAR,reach,held,dwell,strips,mirror} from '../public/engine/real/chain.mjs';
 import {straight,even} from '../public/engine/real/street.mjs';
 import {solve,add} from '../public/engine/real/depth.mjs';
 import {createPictures} from '../public/engine/real/pictures.mjs';
@@ -143,4 +143,16 @@ test('motion blur on a phone has to be earned: smooth frames first, then a trial
   assert.equal(sweeper({phone: true, known: 'yes'}).on, true);
   assert.equal(sweeper({phone: true, allowed: false, known: 'yes'}).on, false, 'never against reduced motion or low quality');
   const jerky = sweeper({phone: true}); for (let i = 0; i < 3000; i++) jerky.frame(i % 20 ? 1/60 : 1/30); assert.equal(jerky.on, false, 'a phone that stumbles every third of a second is never asked');
+});
+
+test('no photograph is handed to the graphics card while one passes into the next, unless the road ahead runs short', () => {
+  assert.equal(strips({ready:200,pace:12,lead:true,blending:true}),0);
+  assert.equal(strips({ready:200,pace:12,lead:true,blending:false}),1);
+  /* less than six seconds of road ready: loading goes on through the hand-over */
+  assert.equal(strips({ready:60,pace:12,lead:true,blending:true}),1);
+  assert.equal(strips({ready:30,pace:3,lead:true,blending:true}),1);
+  /* before the photographs lead, with little there: as fast as it goes */
+  assert.equal(strips({ready:5,pace:12,lead:false,blending:false}),2);
+  assert.equal(strips({ready:500,pace:12,lead:false,blending:true}),1);
+  assert.ok(mirror(true)*4<=mirror(false)*2&&mirror(true)>=512);
 });

@@ -8,9 +8,9 @@ Roadmuse is a static website. It has no server, no database and no accounts; fav
 
 ## Branches
 
-- `source` — this code.
+- `main` — this code.
 - `gh-pages` — the built website that GitHub Pages serves. Never edit it by hand; it is replaced on every release.
-- `main` — the earlier, hand-written version of the app, kept as it was.
+- `legacy` — the earlier, hand-written version of the app, kept as it was.
 
 ## Work on it
 
@@ -29,6 +29,8 @@ bun run pages                              # builds the static site into dist/pa
 npx gh-pages -d dist/pages --dotfiles      # publishes it to the gh-pages branch
 ```
 
+To have GitHub do this on every push to `main`, move `scripts/pages-workflow.yml` to `.github/workflows/pages.yml` once. It runs the tests, builds the site and commits it to `gh-pages`.
+
 `bun run pages` prerenders the page and rewrites file addresses for the `/roadmuse/` folder of GitHub Pages. If the repository is renamed, change that folder name in `vite.config.ts` and `scripts/pages-paths.mjs`.
 
 ## How it is put together
@@ -40,7 +42,7 @@ npx gh-pages -d dist/pages --dotfiles      # publishes it to the gh-pages branch
 - `tests/*.test.mjs` — engine tests (`node --test`), `src/test/` — tests of the page (`vitest`).
 - `scripts/export-pages.mjs` — turns a build into the files for GitHub Pages.
 
-Build tooling: Vite, TanStack Start (used only to prerender one static page), React, Tailwind CSS. The Vite preset `@lovable.dev/vite-tanstack-config` is an ordinary npm package used at build time; nothing of it runs in the shipped site.
+Build tooling: Vite, TanStack Start (used only to prerender one static page), React, Tailwind CSS. `vite.config.ts` lists every plugin; there is no preset and no hosting adapter.
 
 ## Photographs and data
 

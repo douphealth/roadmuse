@@ -35,7 +35,7 @@ export function createPictures(post,surface){
     const show=async(blob,part)=>make(job,part,async()=>{
       if(done||job.gone)return;let img=await plain(blob);const h=Math.round(img.height*(1-(job.crop||0))),w=img.width;if(part==='full')done=true;
       if(h<img.height){const z=await plain(img,0,0,w,h);img.close();img=z}
-      let seen=null,back=null,view=null;if(part==='full'||!job.small){seen=look(job,img);if(job.pano&&job.mirror!==false)try{back=await createImageBitmap(img,{resizeWidth:1024,resizeHeight:512,resizeQuality:'low',imageOrientation:'flipY'})}catch{}
+      let seen=null,back=null,view=null;if(part==='full'||!job.small){seen=look(job,img);if(job.pano&&job.mirror!==false)try{back=await createImageBitmap(img,{resizeWidth:job.back||1024,resizeHeight:(job.back||1024)/2,resizeQuality:'low',imageOrientation:'flipY'})}catch{}
         /* what lies ahead, very small: the light in the vehicle follows it */try{const W=mid.width,H=mid.height;view=job.pano?await createImageBitmap(mid,Math.round(W*.36),Math.round(H*.34),Math.round(W*.28),Math.round(H*.3)):await createImageBitmap(mid)}catch{}}
       const strips=await cut(img,w,h);img.close();if(job.gone){strips.forEach(s=>s.close());back?.close();view?.close();return}
       if(seen&&job.deep){const p=seen.pic,m={pic:p};if(port)port.postMessage(m,[p.L.buffer,p.S.buffer]);else post(m,[p.L.buffer,p.S.buffer])}
