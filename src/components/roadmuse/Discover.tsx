@@ -60,13 +60,13 @@ const REAL = [
   },
   {
     icon: Camera,
-    title: "Real photographs, in motion",
-    text: "Where people have published open street photos, the ride plays through them, one flowing into the next.",
+    title: "The photographed road",
+    text: "Explore actual street photographs where available, with brief transitions and no invented depth. These are captured moments, not continuous video.",
   },
   {
     icon: Video,
     title: "Three ways to look",
-    text: "Sit in the driver’s seat, follow from outside or fly a drone above the road. Set the time of day as you like.",
+    text: "Driver, outside and drone are approximate 3D simulations, not a reconstruction of every building or landmark. Set the time of day as you like.",
   },
   {
     icon: BookOpen,
@@ -92,7 +92,7 @@ function Real() {
     <section className="border-t border-border px-(--edge) py-24 md:py-32">
       <Kicker>What you see</Kicker>
       <Heading>
-        Not a game. The <Serif>actual</Serif> road.
+        Real photographs. <Serif>Mapped</Serif> simulations.
       </Heading>
       <div className="mt-14 grid gap-px overflow-hidden rounded-3xl bg-border ring-1 ring-border sm:grid-cols-2 lg:grid-cols-3">
         {REAL.map(({ icon: Icon, title, text }) => (

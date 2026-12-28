@@ -156,3 +156,14 @@ test('no photograph is handed to the graphics card while one passes into the nex
   assert.equal(strips({ready:500,pace:12,lead:false,blending:true}),1);
   assert.ok(mirror(true)*4<=mirror(false)*2&&mirror(true)>=512);
 });
+
+
+test('Faithful photo mode skips pixel analysis and depth preparation altogether',async t=>{
+  let done;const received=new Promise(r=>done=r);let inspected=false;
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,blob:async()=>({size:1000})}));
+  const old=globalThis.createImageBitmap;t.after(()=>{if(old)globalThis.createImageBitmap=old;else delete globalThis.createImageBitmap});
+  globalThis.createImageBitmap=async()=>({width:64,height:32,close(){}});
+  const hear=createPictures(m=>{if(m.part==='full')done(m)},()=>{inspected=true;throw Error('No analysis canvas should be allocated')});
+  hear({ask:{id:'faithful',url:'https://pictures.test/a.jpg',pano:true,analyse:false,mirror:false,deep:false}});
+  const m=await received;assert.equal(m.id,'faithful');assert.equal(inspected,false);assert.equal(m.mean,null);assert.equal(m.back,null);assert.equal(m.ratio,2);
+});

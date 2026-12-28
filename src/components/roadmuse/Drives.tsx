@@ -77,7 +77,7 @@ function DriveCard({
         {drive.photos ? (
           <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-primary-foreground">
             <Camera className="size-3.5" aria-hidden />
-            {drive.photos > 97 ? "Real photos all the way" : `Real photos ${drive.photos}%`}
+            {`Photos · ~${drive.photos}%`}
           </span>
         ) : null}
       </span>

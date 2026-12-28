@@ -81,9 +81,7 @@ export function DriveDetails({
             {drive.photos ? (
               <p className="inline-flex items-center gap-2 rounded-full bg-primary/15 px-3.5 py-2 text-sm font-bold text-primary">
                 <Camera className="size-4" aria-hidden />
-                {drive.photos > 97
-                  ? "Real photos all the way"
-                  : `Real photos on ${drive.photos}% of the road`}
+                {`Approx. ${drive.photos}% street-photo coverage`}
               </p>
             ) : null}
             <HighlightsBlock drive={drive} />

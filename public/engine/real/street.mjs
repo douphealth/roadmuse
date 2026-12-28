@@ -5,6 +5,7 @@
 import {ask,plain,safeImage,safeLink} from './net.mjs';
 import {readTile,tileOf} from './mvt.mjs';
 import {dist,delta,heading,clamp} from '../geo.mjs';
+import {cameraPose} from './projection.mjs';
 const PIECE=2400,NEAR=15,JOIN=70,STEP=48,HOOD=-.36; /* metres: length of one piece, distance a camera may be from the road, largest step between two pictures of one run */
 /* picture numbers of Panoramax are kept short in the lists: 22 characters instead of 36 */
 const uuid=k=>{if(k.length===36)return k;const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),h=[...b].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
@@ -149,6 +150,12 @@ export function createStreet(track,{signal,mapillary=null,step=8,films=FILMS,kar
     busy.set(i,job);job.finally(()=>busy.delete(i));return job};
   let free=false;Object.defineProperty(S,'free',{get:()=>free,set(v){if(free===!!v)return;free=!!v;weave()}});
   return Object.assign(S,{overview,
+    /* Read while the image itself loads, never on a drawing frame. Search tiles omit pitch/roll. */
+    async orientation(o){
+      if(!o.pano||o.by!=='Panoramax')return [0,0];
+      const s=seqs.get(o.seq);
+      try{const j=await ask(`https://api.panoramax.xyz/api/collections/${s.sid}/items/${o.id}`,{signal,ms:3500,tries:0});return cameraPose(j.properties)}catch{return [0,0]}
+    },
     /* loads the piece at m and the one after it */
     ensure(m){const i=Math.floor(clamp(m,0,L-1)/PIECE);return Promise.all([load(i),(m-i*PIECE)>PIECE*.35?load(i+1):null]).then(()=>S)},
     /* looks at the whole road (short routes) or at evenly spread pieces, to be able to say how much there is */

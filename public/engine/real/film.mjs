@@ -25,6 +25,7 @@ export function createFilm({track,host,canvas,signal,onCover,onCredit,mapillary=
     get thirsty(){return !!view&&!dead&&performance.now()-wanted<400&&view.thirsty},
     /* are enough photographs ready to set off with them? */
     get set(){return !!view&&view.fill.links>=3},
+    get buffer(){return view?{...view.fill}:null},
     /* the canvas appears; the first pictures are asked for */
     show(m=last){if(dead)return false;last=m;open=true;canvas.hidden=false;canvas.style.opacity=shownAlpha=alpha;if(!start())return false;view.resize();street.ensure(m).then(()=>{if(open&&!dead)view.prefetch(m,0)});return true},
     hide(){open=false;canvas.hidden=true;alpha=0;shownAlpha=-1;view?.reset()},
@@ -45,6 +46,8 @@ export function createFilm({track,host,canvas,signal,onCover,onCredit,mapillary=
     resize(){view?.resize()},
     run:m=>street.run(m),next:m=>street.next(m)||street.cover.find(c=>c.from>m)||null,
     get credit(){return credit},get frame(){return view?.frame||null},
+    /* for measuring from outside: where between two photographs the ride is, and how well their shape is known */
+    get blend(){const p=view?.last,a=view?.at;return p&&a?{mix:a.mix,t:a.t,deep:p.deep,gap:p.gap,pano:p.A.o.pano,one:!!p.one,id:p.A.o.id,next:p.B.o.id,heading:p.A.o.heading,spin:p.A.o.spin}:null},
     /* words for the page */
     share(){const c=street.cover.reduce((s,x)=>s+x.to-x.from,0);return clamp(c/track.length,0,1)},
     reason(){const s=film.share();return s<.01?'Nobody has shared street photographs of this road yet.':'There are no street photographs right here. They cover '+Math.round(s*100)+' % of this road.'},

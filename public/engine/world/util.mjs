@@ -57,7 +57,7 @@ export function makeCurve(coords,ms,length,frame,facts,mode){
   }
   const nat=mode==='bicycle'?4.6:5.8,A=new Float32Array(N).fill(nat),F=new Uint8Array(N);     // width; flags 1 tunnel 2 bridge 4 unpaved 8 one-way/dual
   for(const e of facts?.edges||[]){
-    let w=WIDTH[e.cls]||nat;if(e.cls==='motorway'||e.cls==='trunk'&&e.lanes>1)w=Math.max(w,e.lanes*3.6+2.6);
+    let w=WIDTH[e.cls]||nat;if(e.cls==='motorway'||e.cls==='trunk'&&e.lanes>1)w=Math.max(w,e.lanes*3.6+2.6);else if(e.lanes>2)w=Math.max(w,Math.min(e.lanes,8)*3.2+1.2); /* a city avenue with many lanes is as wide as its lanes, not a country road */
     if(e.use==='cycleway'||e.use==='footway'||e.use==='path')w=2.6;else if(e.use==='track')w=3.2;else if(e.use==='driveway'||e.use==='alley')w=3.6;
     const fl=(e.tunnel?1:0)|(e.bridge?2:0)|(e.unpaved?4:0)|(e.cls==='motorway'?8:0);
     for(let i=Math.max(0,Math.round(e.from/STEP));i<=Math.min(N-1,Math.round(e.to/STEP));i++){A[i]=w;F[i]=fl}

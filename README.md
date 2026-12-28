@@ -1,6 +1,6 @@
 # Roadmuse
 
-See any road from the driver’s seat before you go: pick two places or a famous drive, choose a car, scooter or bicycle, and ride the real road in 3D and in street photographs.
+Explore a road before you go: pick two places or a famous drive, choose a car, scooter or bicycle, and see an approximate 3D simulation or actual street photographs where available.
 
 Live: https://douphealth.github.io/roadmuse/
 
@@ -45,5 +45,9 @@ To have GitHub do this on every push to `main`, move `scripts/pages-workflow.yml
 Build tooling: Vite, TanStack Start (used only to prerender one static page), React, Tailwind CSS. `vite.config.ts` lists every plugin; there is no preset and no hosting adapter.
 
 ## Photographs and data
+
+Street photos use their original capture viewpoints: panoramas are projected with a rectilinear camera and available camera pitch/roll metadata; flat photos are uniformly cropped. No inferred depth mesh, fabricated camera travel or motion blur is applied. Brief cross-dissolves can still show overlapping objects because photographs were taken at different positions and times. This is not continuous video.
+
+Driver, outside and drone views are approximate simulations based on mapped roads and terrain. Nearby scenery and building facades are not a photorealistic reconstruction. Coverage, camera position, image resolution and capture dates depend on the contributors; some routes have gaps or no street photography.
 
 Cover pictures of the drives are credited on the page under “Who took these pictures”. Street photographs are credited during the ride. Map data © OpenStreetMap contributors.

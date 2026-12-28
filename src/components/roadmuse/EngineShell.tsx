@@ -230,6 +230,7 @@ export const EngineShell = memo(function EngineShell({ children }: { children: R
           <div className="where">
             <strong id="rideName"></strong>
             <small id="roadName"></small>
+            <small id="sceneKind">Approximate 3D simulation</small>
           </div>
           <button
             id="guide"
@@ -310,15 +311,15 @@ export const EngineShell = memo(function EngineShell({ children }: { children: R
         <div id="dock">
           <div className="dockrow">
             <div className="views" role="group" aria-label="View">
-              <button type="button" data-view="seat">
+              <button type="button" data-view="seat" title="Driver · approximate 3D simulation">
                 <EIcon icon="Gauge" />
                 Driver
               </button>
-              <button type="button" data-view="chase">
+              <button type="button" data-view="chase" title="Outside · approximate 3D simulation">
                 <EIcon icon="CarFront" />
                 Outside
               </button>
-              <button type="button" data-view="drone">
+              <button type="button" data-view="drone" title="Drone · approximate 3D simulation">
                 <EIcon icon="Plane" />
                 Drone
               </button>
